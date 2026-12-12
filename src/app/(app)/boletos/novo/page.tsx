@@ -2,7 +2,15 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import FormBoleto from "@/components/boletos/FormBoleto";
 
-export default function PaginaNovoBoleto() {
+interface Props {
+  searchParams: Promise<{ vencimento?: string }>;
+}
+
+export default async function PaginaNovoBoleto({ searchParams }: Props) {
+  const { vencimento } = await searchParams;
+  const vencimentoInicial =
+    vencimento && /^\d{4}-\d{2}-\d{2}$/.test(vencimento) ? vencimento : "";
+
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <Link
@@ -13,7 +21,7 @@ export default function PaginaNovoBoleto() {
         Voltar ao calendário
       </Link>
       <h1 className="text-xl font-semibold text-slate-900">Novo boleto</h1>
-      <FormBoleto />
+      <FormBoleto vencimentoInicial={vencimentoInicial} />
     </div>
   );
 }
