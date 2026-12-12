@@ -13,13 +13,19 @@ import UploadArquivo from "@/components/boletos/UploadArquivo";
 const inputClasse =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
 
-export default function FormBoleto() {
+export default function FormBoleto({
+  vencimentoInicial = "",
+}: {
+  vencimentoInicial?: string;
+}) {
+
   const router = useRouter();
 
   const [descricao, setDescricao] = useState("");
   const [fornecedor, setFornecedor] = useState("");
   const [valor, setValor] = useState("");
-  const [vencimento, setVencimento] = useState("");
+  const [vencimento, setVencimento] = useState(vencimentoInicial);
+
   const [codigo, setCodigo] = useState("");
   const [observacoes, setObservacoes] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
