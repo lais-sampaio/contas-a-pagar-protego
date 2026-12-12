@@ -104,3 +104,20 @@ export function gradeDoMes(ano: number, mes: number): CelulaGrade[] {
 
   return grade;
 }
+export type SituacaoBoleto = "pago" | "atrasado" | "hoje" | "fim_de_semana" | "pendente";
+
+/** Classifica a situação visual do boleto com base no status, data prevista e dia de hoje */
+export function situacaoBoleto(
+  boleto: {
+    status: "pendente" | "pago" | string;
+    data_pagamento_prevista: string;
+  },
+  hoje: string = hojeISO()
+): SituacaoBoleto {
+  if (boleto.status === "pago") return "pago";
+  if (boleto.data_pagamento_prevista < hoje) return "atrasado";
+  if (boleto.data_pagamento_prevista === hoje) return "hoje";
+  if (ehFimDeSemana(boleto.data_pagamento_prevista)) return "fim_de_semana";
+  return "pendente";
+}
+
