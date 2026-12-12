@@ -1,6 +1,8 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { LogOut, Plus, Wallet } from "lucide-react";
 import { sair } from "@/app/login/actions";
+import BannerResumoDiario from "@/components/resumo/BannerResumoDiario";
 
 export default function LayoutApp({ children }: { children: React.ReactNode }) {
   return (
@@ -35,7 +37,15 @@ export default function LayoutApp({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6">
+        <Suspense
+          fallback={<div className="h-28 animate-pulse rounded-xl bg-slate-200" />}
+        >
+          <BannerResumoDiario />
+        </Suspense>
+
+        {children}
+      </main>
     </div>
   );
 }
