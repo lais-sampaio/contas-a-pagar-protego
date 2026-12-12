@@ -1,11 +1,13 @@
 const TZ = "America/Sao_Paulo";
 
-export interface CelulaGrade {
+export interface DiaGrade {
   iso: string;
   dia: number;
-  mesAtual: boolean;
+  doMesAtual: boolean;
   fimDeSemana: boolean;
 }
+
+export type CelulaGrade = DiaGrade;
 
 /** Data de hoje no fuso de São Paulo em formato YYYY-MM-DD */
 export function hojeISO(): string {
@@ -19,8 +21,6 @@ export function hojeISO(): string {
   const get = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? "";
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
-
-export type DiaGrade = CelulaGrade;
 
 /** Converte YYYY-MM-DD em Date local (meio-dia para evitar deslocamento de fuso) */
 export function deISO(iso: string): Date {
@@ -83,15 +83,15 @@ export function deslocarMes(ano: number, mes: number, delta: number) {
 }
 
 /** Gera a grade completa de 35 ou 42 dias (Dom a Sáb) para o calendário mensal */
-export function gradeDoMes(ano: number, mes: number): CelulaGrade[] {
+export function gradeDoMes(ano: number, mes: number): DiaGrade[] {
   const primeiroDia = new Date(ano, mes, 1, 12, 0, 0);
-  const inicioSemana = primeiroDia.getDay(); // 0 = Dom, 6 = Sáb
+  const inicioSemana = primeiroDia.getDay();
 
   const dataInicio = new Date(ano, mes, 1 - inicioSemana, 12, 0, 0);
   const ultimoDiaMes = new Date(ano, mes + 1, 0, 12, 0, 0).getDate();
   const totalCelulas = inicioSemana + ultimoDiaMes > 35 ? 42 : 35;
 
-  const grade: CelulaGrade[] = [];
+  const grade: DiaGrade[] = [];
   for (let i = 0; i < totalCelulas; i++) {
     const d = new Date(dataInicio);
     d.setDate(dataInicio.getDate() + i);
@@ -99,13 +99,14 @@ export function gradeDoMes(ano: number, mes: number): CelulaGrade[] {
     grade.push({
       iso,
       dia: d.getDate(),
-      mesAtual: d.getMonth() === mes,
+      doMesAtual: d.getMonth() === mes,
       fimDeSemana: d.getDay() === 0 || d.getDay() === 6,
     });
   }
 
   return grade;
 }
+
 export type SituacaoBoleto = "pago" | "atrasado" | "hoje" | "fim_de_semana" | "pendente";
 
 /** Classifica a situação visual do boleto com base no status, data prevista e dia de hoje */
@@ -122,4 +123,3 @@ export function situacaoBoleto(
   if (ehFimDeSemana(boleto.data_pagamento_prevista)) return "fim_de_semana";
   return "pendente";
 }
-
