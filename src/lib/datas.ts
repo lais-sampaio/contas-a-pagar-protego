@@ -1,85 +1,76 @@
-import {
-  addDays,
-  eachDayOfInterval,
-  endOfMonth,
-  endOfWeek,
-  format,
-  getDay,
-  parseISO,
-  startOfMonth,
-  startOfWeek,
-} from "date-fns";
-import type { Boleto, SituacaoBoleto } from "@/types/boleto";
+const TZ = "America/Sao_Paulo";
 
-export const FUSO = "America/Sao_Paulo";
-
-/** "Hoje" no fuso de São Paulo, no formato YYYY-MM-DD. */
+/** Data de hoje no fuso de São Paulo em formato YYYY-MM-DD */
 export function hojeISO(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: FUSO }).format(
-    new Date()
-  );
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const get = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-export function paraISO(data: Date): string {
-  return format(data, "yyyy-MM-dd");
+/** Converte YYYY-MM-DD em Date local (meio-dia para evitar deslocamento de fuso) */
+export function parseISODate(iso: string): Date {
+  const [ano, mes, dia] = iso.split("-").map(Number);
+  return new Date(ano, mes - 1, dia, 12, 0, 0);
 }
 
-export function deISO(iso: string): Date {
-  return parseISO(iso);
+/** Formata um objeto Date como YYYY-MM-DD */
+export function toISODate(data: Date): string {
+  const ano = data.getFullYear();
+  const mes = String(data.getMonth() + 1).padStart(2, "0");
+  const dia = String(data.getDate()).padStart(2, "0");
+  return `${ano}-${mes}-${dia}`;
 }
 
-/** Sábado (6) ou domingo (0). */
-export function ehFimDeSemana(iso: string): boolean {
-  const dia = getDay(parseISO(iso));
-  return dia === 0 || dia === 6;
+/** Retorna true se YYYY-MM-DD cair em sábado (6) ou domingo (0) */
+export function isFimDeSemana(iso: string): boolean {
+  const diaSemana = parseISODate(iso).getDay();
+  return diaSemana === 0 || diaSemana === 6;
 }
 
-/** Próximo dia útil estritamente depois da data (sábado/domingo -> segunda). */
+/** Retorna a próxima segunda-feira (ou próximo dia útil) a partir de YYYY-MM-DD */
 export function proximoDiaUtil(iso: string): string {
-  let data = addDays(parseISO(iso), 1);
-  while (getDay(data) === 0 || getDay(data) === 6) {
-    data = addDays(data, 1);
+  const data = parseISODate(iso);
+  const diaSemana = data.getDay();
+
+  if (diaSemana === 6) {
+    // Sábado -> +2 dias (Segunda)
+    data.setDate(data.getDate() + 2);
+  } else if (diaSemana === 0) {
+    // Domingo -> +1 dia (Segunda)
+    data.setDate(data.getDate() + 1);
   }
-  return paraISO(data);
+
+  return toISODate(data);
 }
 
-/** Situação para o visual: pago, atrasado, hoje ou futuro. */
-export function situacaoBoleto(
-  boleto: Pick<Boleto, "status" | "data_pagamento_prevista">,
+/** (2026, 11) -> "2026-12" */
+export function mesParam(ano: number, mes: number): string {
+  return `${ano}-${String(mes + 1).padStart(2, "0")}`;
+}
+
+/** Lê "?mes=2026-12". Se vier vazio ou inválido, usa o mês de hoje. */
+export function parseMesParam(
+  valor: string | undefined,
   hoje: string = hojeISO()
-): SituacaoBoleto {
-  if (boleto.status === "pago") return "pago";
-  if (boleto.data_pagamento_prevista < hoje) return "atrasado";
-  if (boleto.data_pagamento_prevista === hoje) return "hoje";
-  return "futuro";
+): { ano: number; mes: number } {
+  const partes = valor ? /^(\d{4})-(0[1-9]|1[0-2])$/.exec(valor) : null;
+  if (partes) {
+    const ano = Number(partes[1]);
+    if (ano >= 2000 && ano <= 2100) {
+      return { ano, mes: Number(partes[2]) - 1 };
+    }
+  }
+  return { ano: Number(hoje.slice(0, 4)), mes: Number(hoje.slice(5, 7)) - 1 };
 }
 
-export interface DiaGrade {
-  iso: string;
-  dia: number;
-  doMesAtual: boolean;
-  fimDeSemana: boolean;
-}
-
-/** Grade do mês (semanas completas, começando no domingo). mes: 0 a 11. */
-export function gradeDoMes(ano: number, mes: number): DiaGrade[] {
-  const base = new Date(ano, mes, 1);
-  const inicio = startOfWeek(startOfMonth(base));
-  const fim = endOfWeek(endOfMonth(base));
-
-  return eachDayOfInterval({ start: inicio, end: fim }).map((d) => ({
-    iso: paraISO(d),
-    dia: d.getDate(),
-    doMesAtual: d.getMonth() === mes,
-    fimDeSemana: getDay(d) === 0 || getDay(d) === 6,
-  }));
-}
-
-/** Primeiro e último dia do mês em ISO (para filtrar no banco). */
-export function limitesDoMes(ano: number, mes: number) {
-  const base = new Date(ano, mes, 1);
-  return {
-    inicio: paraISO(startOfMonth(base)),
-    fim: paraISO(endOfMonth(base)),
-  };
+/** Avança ou volta meses (delta pode ser negativo). */
+export function deslocarMes(ano: number, mes: number, delta: number) {
+  const data = new Date(ano, mes + delta, 1);
+  return { ano: data.getFullYear(), mes: data.getMonth() };
 }
