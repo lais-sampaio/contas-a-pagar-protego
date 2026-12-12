@@ -1,34 +1,48 @@
-import { createClient } from "@/lib/supabase/server";
-import { ehFimDeSemana, hojeISO, proximoDiaUtil } from "@/lib/datas";
-import { formatarDataBR } from "@/lib/formatadores";
+import { gradeDoMes, hojeISO, parseMesParam } from "@/lib/datas";
+import { buscarBoletosPeriodo } from "@/lib/queries/boletos";
+import NavegacaoPeriodo from "@/components/calendario/NavegacaoPeriodo";
+import ResumoDoMes from "@/components/calendario/ResumoDoMes";
+import CalendarioMensal from "@/components/calendario/CalendarioMensal";
 
-export default async function PaginaInicial() {
-  const supabase = await createClient();
-  const { count, error } = await supabase
-    .from("boletos")
-    .select("*", { count: "exact", head: true });
+interface Props {
+  searchParams: Promise<{ mes?: string; dia?: string }>;
+}
+
+export default async function PaginaCalendario({ searchParams }: Props) {
+  const params = await searchParams;
 
   const hoje = hojeISO();
+  const { ano, mes } = parseMesParam(params.mes, hoje);
+  const diaSelecionado =
+    params.dia && /^\d{4}-\d{2}-\d{2}$/.test(params.dia) ? params.dia : null;
+
+  const grade = gradeDoMes(ano, mes);
+  const { boletos, erro } = await buscarBoletosPeriodo(
+    grade[0].iso,
+    grade[grade.length - 1].iso
+  );
 
   return (
-    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-6">
-      <h1 className="text-lg font-semibold text-slate-900">Teste da Etapa 2</h1>
+    <div className="space-y-4">
+      <NavegacaoPeriodo ano={ano} mes={mes} hoje={hoje} visao="mensal" />
 
-      {error ? (
-        <p className="text-red-600">Erro no banco: {error.message}</p>
-      ) : (
-        <p className="text-emerald-700">
-          Conexão com o Supabase OK. Boletos cadastrados: {count ?? 0}
+      {erro && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          Não foi possível carregar os boletos: {erro}
         </p>
       )}
 
-      <p className="text-sm text-slate-600">
-        Hoje (fuso de São Paulo): {formatarDataBR(hoje)}
-        {ehFimDeSemana(hoje) && " (fim de semana)"}
-      </p>
-      <p className="text-sm text-slate-600">
-        Próximo dia útil: {formatarDataBR(proximoDiaUtil(hoje))}
-      </p>
-    </section>
+      <ResumoDoMes boletos={boletos} ano={ano} mes={mes} />
+
+      <CalendarioMensal
+        grade={grade}
+        boletos={boletos}
+        hoje={hoje}
+        diaSelecionado={diaSelecionado}
+      />
+
+      {/* Etapa 5: aqui entra o PainelDia, com
+          boletos.filter(b => b.data_pagamento_prevista === diaSelecionado) */}
+    </div>
   );
 }
