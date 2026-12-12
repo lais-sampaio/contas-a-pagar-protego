@@ -6,26 +6,28 @@ import type { Boleto } from "@/types/boleto";
 interface Props {
   boletos: Boleto[];
   ano: number;
-  mes: number;
+  mes?: number; // sem mês = ano inteiro
 }
 
 export default function ResumoDoMes({ boletos, ano, mes }: Props) {
-  const prefixo = mesParam(ano, mes);
-  const doMes = boletos.filter((b) =>
+  const prefixo = mes === undefined ? String(ano) : mesParam(ano, mes);
+  const periodo = mes === undefined ? "ano" : "mês";
+
+  const doPeriodo = boletos.filter((b) =>
     b.data_pagamento_prevista.startsWith(prefixo)
   );
 
   const soma = (lista: Boleto[]) =>
     Math.round(lista.reduce((acc, b) => acc + b.valor, 0) * 100) / 100;
 
-  const pendentes = doMes.filter((b) => b.status === "pendente");
-  const pagos = doMes.filter((b) => b.status === "pago");
+  const pendentes = doPeriodo.filter((b) => b.status === "pendente");
+  const pagos = doPeriodo.filter((b) => b.status === "pago");
 
   const cartoes = [
     {
-      titulo: "Total do mês",
-      valor: soma(doMes),
-      detalhe: pluralBoletos(doMes.length),
+      titulo: `Total do ${periodo}`,
+      valor: soma(doPeriodo),
+      detalhe: pluralBoletos(doPeriodo.length),
       Icone: Receipt,
       cor: "text-slate-700 bg-slate-100",
     },
