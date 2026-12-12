@@ -286,3 +286,33 @@ export async function excluirBoleto(id: string): Promise<ResultadoAcao> {
   atualizarTela();
   return { ok: true, id };
 }
+// ---------------------------------------------------------------------
+// TRANSFERIR O DIA INTEIRO (todos os pendentes de uma data)
+// ---------------------------------------------------------------------
+export async function transferirDiaParaDiaUtil(
+  dataOrigem: string
+): Promise<ResultadoAcao> {
+  if (!dataValida(dataOrigem)) {
+    return { ok: false, erro: "Data inválida." };
+  }
+
+  const { supabase, user } = await usuarioAtual();
+  if (!user) return SESSAO_EXPIRADA;
+
+  const novaData = proximoDiaUtil(dataOrigem);
+
+  const { data, error } = await supabase
+    .from("boletos")
+    .update({ data_pagamento_prevista: novaData })
+    .eq("data_pagamento_prevista", dataOrigem)
+    .eq("status", "pendente")
+    .select("id");
+
+  if (error) return { ok: false, erro: error.message };
+  if (!data || data.length === 0) {
+    return { ok: false, erro: "Nenhum boleto pendente neste dia." };
+  }
+
+  atualizarTela();
+  return { ok: true, data: novaData };
+}
