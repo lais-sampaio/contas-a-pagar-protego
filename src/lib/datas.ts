@@ -20,6 +20,8 @@ export function hojeISO(): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+export type DiaGrade = CelulaGrade;
+
 /** Converte YYYY-MM-DD em Date local (meio-dia para evitar deslocamento de fuso) */
 export function deISO(iso: string): Date {
   const [ano, mes, dia] = iso.split("-").map(Number);
