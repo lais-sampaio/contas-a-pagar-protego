@@ -1,5 +1,12 @@
 const TZ = "America/Sao_Paulo";
 
+export interface CelulaGrade {
+  iso: string;
+  dia: number;
+  mesAtual: boolean;
+  fimDeSemana: boolean;
+}
+
 /** Data de hoje no fuso de São Paulo em formato YYYY-MM-DD */
 export function hojeISO(): string {
   const partes = new Intl.DateTimeFormat("en-CA", {
@@ -14,13 +21,13 @@ export function hojeISO(): string {
 }
 
 /** Converte YYYY-MM-DD em Date local (meio-dia para evitar deslocamento de fuso) */
-export function parseISODate(iso: string): Date {
+export function deISO(iso: string): Date {
   const [ano, mes, dia] = iso.split("-").map(Number);
   return new Date(ano, mes - 1, dia, 12, 0, 0);
 }
 
 /** Formata um objeto Date como YYYY-MM-DD */
-export function toISODate(data: Date): string {
+export function paraISO(data: Date): string {
   const ano = data.getFullYear();
   const mes = String(data.getMonth() + 1).padStart(2, "0");
   const dia = String(data.getDate()).padStart(2, "0");
@@ -28,25 +35,23 @@ export function toISODate(data: Date): string {
 }
 
 /** Retorna true se YYYY-MM-DD cair em sábado (6) ou domingo (0) */
-export function isFimDeSemana(iso: string): boolean {
-  const diaSemana = parseISODate(iso).getDay();
+export function ehFimDeSemana(iso: string): boolean {
+  const diaSemana = deISO(iso).getDay();
   return diaSemana === 0 || diaSemana === 6;
 }
 
 /** Retorna a próxima segunda-feira (ou próximo dia útil) a partir de YYYY-MM-DD */
 export function proximoDiaUtil(iso: string): string {
-  const data = parseISODate(iso);
+  const data = deISO(iso);
   const diaSemana = data.getDay();
 
   if (diaSemana === 6) {
-    // Sábado -> +2 dias (Segunda)
     data.setDate(data.getDate() + 2);
   } else if (diaSemana === 0) {
-    // Domingo -> +1 dia (Segunda)
     data.setDate(data.getDate() + 1);
   }
 
-  return toISODate(data);
+  return paraISO(data);
 }
 
 /** (2026, 11) -> "2026-12" */
@@ -73,4 +78,29 @@ export function parseMesParam(
 export function deslocarMes(ano: number, mes: number, delta: number) {
   const data = new Date(ano, mes + delta, 1);
   return { ano: data.getFullYear(), mes: data.getMonth() };
+}
+
+/** Gera a grade completa de 35 ou 42 dias (Dom a Sáb) para o calendário mensal */
+export function gradeDoMes(ano: number, mes: number): CelulaGrade[] {
+  const primeiroDia = new Date(ano, mes, 1, 12, 0, 0);
+  const inicioSemana = primeiroDia.getDay(); // 0 = Dom, 6 = Sáb
+
+  const dataInicio = new Date(ano, mes, 1 - inicioSemana, 12, 0, 0);
+  const ultimoDiaMes = new Date(ano, mes + 1, 0, 12, 0, 0).getDate();
+  const totalCelulas = inicioSemana + ultimoDiaMes > 35 ? 42 : 35;
+
+  const grade: CelulaGrade[] = [];
+  for (let i = 0; i < totalCelulas; i++) {
+    const d = new Date(dataInicio);
+    d.setDate(dataInicio.getDate() + i);
+    const iso = paraISO(d);
+    grade.push({
+      iso,
+      dia: d.getDate(),
+      mesAtual: d.getMonth() === mes,
+      fimDeSemana: d.getDay() === 0 || d.getDay() === 6,
+    });
+  }
+
+  return grade;
 }
