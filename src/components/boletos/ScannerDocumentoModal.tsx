@@ -4,21 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, Check, Loader2, RotateCw, Sparkles, X } from "lucide-react";
 
 interface Ponto {
-  x: number; // 0 a 1 (porcentagem da largura)
-  y: number; // 0 a 1 (porcentagem da altura)
+  x: number;
+  y: number;
 }
 
 interface Props {
   aberto: boolean;
   onFechar: () => void;
-  onConcluir: (pdfFile: File) => void;
+  onConcluir: (pdfFile: File, imagemRecortada: File) => void;
 }
 
 const CANTOS_INICIAIS: Ponto[] = [
-  { x: 0.08, y: 0.06 }, // Superior esquerdo
-  { x: 0.92, y: 0.06 }, // Superior direito
-  { x: 0.92, y: 0.94 }, // Inferior direito
-  { x: 0.08, y: 0.94 }, // Inferior esquerdo
+  { x: 0.08, y: 0.06 },
+  { x: 0.92, y: 0.06 },
+  { x: 0.92, y: 0.94 },
+  { x: 0.08, y: 0.94 },
 ];
 
 export default function ScannerDocumentoModal({
@@ -29,7 +29,7 @@ export default function ScannerDocumentoModal({
   const [imagemUrl, setImagemUrl] = useState<string | null>(null);
   const [cantos, setCantos] = useState<Ponto[]>(CANTOS_INICIAIS);
   const [arrastandoIdx, setArrastandoIdx] = useState<number | null>(null);
-  const [modoLimpo, setModoLimpo] = useState(true);
+  const [modoLimpo, setModoLimpo] = useState(false); // Padrão: cores originais 100% preservadas
   const [processando, setProcessando] = useState(false);
 
   const areaRef = useRef<HTMLDivElement | null>(null);
@@ -105,7 +105,7 @@ export default function ScannerDocumentoModal({
       const alturaLeft = Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y);
       const alturaRight = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
 
-      const destW = Math.min(1654, Math.max(800, Math.round(Math.max(larguraTop, larguraBot))));
+      const destW = Math.min(1800, Math.max(900, Math.round(Math.max(larguraTop, larguraBot))));
       const destH = Math.round(
         destW * (Math.max(alturaLeft, alturaRight) / Math.max(larguraTop, larguraBot))
       );
@@ -154,6 +154,7 @@ export default function ScannerDocumentoModal({
             d[di + 2] = val;
             d[di + 3] = 255;
           } else {
+            // Mantém 100% as cores originais do documento
             d[di] = s[si];
             d[di + 1] = s[si + 1];
             d[di + 2] = s[si + 2];
@@ -163,7 +164,16 @@ export default function ScannerDocumentoModal({
       }
 
       outCtx.putImageData(outData, 0, 0);
-      const jpegDataUrl = outCanvas.toDataURL("image/jpeg", 0.88);
+      const jpegDataUrl = outCanvas.toDataURL("image/jpeg", 0.92);
+
+      const imgBlob = await new Promise<Blob | null>((res) =>
+        outCanvas.toBlob(res, "image/jpeg", 0.92)
+      );
+      const imgRecortada = new File(
+        [imgBlob || new Blob()],
+        "boleto-recortado.jpg",
+        { type: "image/jpeg" }
+      );
 
       const { jsPDF } = await import("jspdf");
       const pdf = new jsPDF({
@@ -190,7 +200,7 @@ export default function ScannerDocumentoModal({
       const nomeArquivo = `boleto-escaneado-${Date.now()}.pdf`;
       const pdfFile = new File([pdfBlob], nomeArquivo, { type: "application/pdf" });
 
-      onConcluir(pdfFile);
+      onConcluir(pdfFile, imgRecortada);
       onFechar();
     } finally {
       setProcessando(false);
@@ -209,7 +219,7 @@ export default function ScannerDocumentoModal({
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <div className="flex items-center gap-2 font-semibold text-slate-900">
             <Camera className="h-5 w-5 text-[#1B2B44]" />
-            <span>Escanear Boleto (PDF Limpo)</span>
+            <span>Escanear Boleto (PDF Original)</span>
           </div>
           <button
             type="button"
@@ -231,8 +241,8 @@ export default function ScannerDocumentoModal({
                   Tire uma foto do boleto na mesa
                 </p>
                 <p className="text-xs text-slate-500">
-                  Na próxima tela você poderá puxar os 4 cantos para recortar as
-                  bordas e transformar em PDF branco limpo.
+                  Na próxima tela você puxa os 4 cantos para recortar as bordas e
+                  gerar o PDF colorido original.
                 </p>
               </div>
               <button
@@ -315,7 +325,7 @@ export default function ScannerDocumentoModal({
               <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs">
                 <span className="flex items-center gap-2 font-medium text-slate-800">
                   <Sparkles className="h-4 w-4 text-[#1B2B44]" />
-                  Filtro Scanner Limpo (fundo branco e texto escuro)
+                  Converter para Preto e Branco (alto contraste)
                 </span>
                 <input
                   type="checkbox"
