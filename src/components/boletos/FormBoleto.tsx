@@ -76,21 +76,32 @@ export default function FormBoleto({
     setAvisoLeitura(null);
     if (!novoArquivo) return;
 
-    setLendoArquivo(true);
+        setLendoArquivo(true);
     try {
       if (novoArquivo.type === "application/pdf") {
         const dados = await extrairDadosDePDF(novoArquivo);
-        if (dados) aplicarDadosLidos(dados, "PDF");
+        if (dados) {
+          aplicarDadosLidos(dados, "PDF");
+        } else {
+          setAvisoLeitura(
+            "PDF anexado! Este PDF é uma imagem sem texto selecionável — preencha valor e vencimento manualmente."
+          );
+        }
       } else if (novoArquivo.type.startsWith("image/")) {
         const dados = await extrairDadosDeImagem(novoArquivo);
-        if (dados) aplicarDadosLidos(dados, "imagem");
+        if (dados) {
+          aplicarDadosLidos(dados, "foto");
+        } else {
+          setAvisoLeitura(
+            "Foto anexada! Não conseguimos ler os números pela foto — tente tirar mais de perto na linha digitável ou preencha manualmente."
+          );
+        }
       }
     } catch {
-      // Segue para preenchimento manual caso o arquivo não tenha texto/código nítido
+      // Segue normalmente
     } finally {
       setLendoArquivo(false);
     }
-  }
 
   function aoDigitarCodigo(novoCodigo: string) {
     setCodigo(novoCodigo);
