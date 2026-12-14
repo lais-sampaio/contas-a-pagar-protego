@@ -3,15 +3,35 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { getDay } from "date-fns";
-import { AlertTriangle, CheckCircle2, Loader2, Save } from "lucide-react";
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  Loader2,
+  Save,
+  Sparkles,
+} from "lucide-react";
 import { criarBoleto } from "@/lib/actions/boletos";
 import { deISO, ehFimDeSemana, proximoDiaUtil } from "@/lib/datas";
 import { formatarDataBR, nomeDiaSemana, parseMoeda } from "@/lib/formatadores";
+import {
+  decodificarBoleto,
+  extrairDadosDePDF,
+  type DadosBoletoLido,
+} from "@/lib/leitorBoleto";
 import { enviarArquivo, removerArquivoEnviado } from "@/lib/storage";
 import UploadArquivo from "@/components/boletos/UploadArquivo";
+import ScannerBoletoModal from "@/components/boletos/ScannerBoletoModal";
 
 const inputClasse =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#1B2B44] focus:ring-2 focus:ring-slate-200";
+
+function formatarValorInput(valor: number): string {
+  return valor.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
 
 export default function FormBoleto({
   vencimentoInicial = "",
@@ -30,12 +50,67 @@ export default function FormBoleto({
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [agendarDiaUtil, setAgendarDiaUtil] = useState(false);
 
+  const [scannerAberto, setScannerAberto] = useState(false);
+  const [lendoArquivo, setLendoArquivo] = useState(false);
+  const [avisoLeitura, setAvisoLeitura] = useState<string | null>(null);
+
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [sucesso, setSucesso] = useState<string | null>(null);
 
   const fimDeSemana = vencimento ? ehFimDeSemana(vencimento) : false;
   const dataSugerida = fimDeSemana ? proximoDiaUtil(vencimento) : null;
+
+  function aplicarDadosLidos(dados: DadosBoletoLido, origem: string) {
+    setCodigo(dados.linhaDigitavel);
+    if (dados.valor !== null) {
+      setValor(formatarValorInput(dados.valor));
+    }
+    if (dados.vencimento) {
+      setVencimento(dados.vencimento);
+      setAgendarDiaUtil(false);
+    }
+    setAvisoLeitura(
+      `Dados preenchidos automaticamente via ${origem}! Confira antes de salvar.`
+    );
+  }
+
+  async function aoEscolherArquivo(novoArquivo: File | null) {
+    setArquivo(novoArquivo);
+    setAvisoLeitura(null);
+    if (!novoArquivo) return;
+
+    if (novoArquivo.type === "application/pdf") {
+      setLendoArquivo(true);
+      try {
+        const dados = await extrairDadosDePDF(novoArquivo);
+        if (dados) {
+          aplicarDadosLidos(dados, "leitura do PDF");
+        }
+      } catch {
+        // Se o PDF for apenas imagem escaneada sem texto selecionável, segue normalmente
+      } finally {
+        setLendoArquivo(false);
+      }
+    }
+  }
+
+  function aoDigitarCodigo(novoCodigo: string) {
+    setCodigo(novoCodigo);
+    const apenasDigitos = novoCodigo.replace(/\D/g, "");
+    if (apenasDigitos.length === 44 || apenasDigitos.length === 47 || apenasDigitos.length === 48) {
+      const dados = decodificarBoleto(apenasDigitos);
+      if (dados) {
+        if (dados.valor !== null && !valor) {
+          setValor(formatarValorInput(dados.valor));
+        }
+        if (dados.vencimento && !vencimento) {
+          setVencimento(dados.vencimento);
+          setAgendarDiaUtil(false);
+        }
+      }
+    }
+  }
 
   function limpar() {
     setDescricao("");
@@ -46,6 +121,7 @@ export default function FormBoleto({
     setObservacoes("");
     setArquivo(null);
     setAgendarDiaUtil(false);
+    setAvisoLeitura(null);
   }
 
   async function salvar(cadastrarOutro: boolean) {
@@ -108,173 +184,122 @@ export default function FormBoleto({
   }
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        void salvar(false);
-      }}
-      className="space-y-5 rounded-xl border border-slate-200 bg-white p-6"
-    >
-      <div className="grid gap-4 md:grid-cols-2">
-        <label className="block md:col-span-2">
-          <span className="mb-1 block text-sm font-medium text-slate-700">
-            Descrição *
-          </span>
-          <input
-            value={descricao}
-            onChange={(e) => setDescricao(e.target.value)}
-            placeholder="Ex.: Vidro blindado - lote 12"
-            className={inputClasse}
-          />
-        </label>
-
-        <label className="block">
-          <span className="mb-1 block text-sm font-medium text-slate-700">
-            Fornecedor
-          </span>
-          <input
-            value={fornecedor}
-            onChange={(e) => setFornecedor(e.target.value)}
-            placeholder="Ex.: AGP"
-            className={inputClasse}
-          />
-        </label>
-
-        <label className="block">
-          <span className="mb-1 block text-sm font-medium text-slate-700">
-            Valor (R$) *
-          </span>
-          <input
-            value={valor}
-            onChange={(e) => setValor(e.target.value)}
-            inputMode="decimal"
-            placeholder="0,00"
-            className={inputClasse}
-          />
-        </label>
-
-        <label className="block">
-          <span className="mb-1 block text-sm font-medium text-slate-700">
-            Data de vencimento *
-          </span>
-          <input
-            type="date"
-            value={vencimento}
-            onChange={(e) => {
-              setVencimento(e.target.value);
-              setAgendarDiaUtil(false);
-            }}
-            className={inputClasse}
-          />
-        </label>
-
-        <label className="block">
-          <span className="mb-1 block text-sm font-medium text-slate-700">
-            Linha digitável / código de barras
-          </span>
-          <input
-            value={codigo}
-            onChange={(e) => setCodigo(e.target.value)}
-            placeholder="Opcional"
-            className={inputClasse}
-          />
-        </label>
-      </div>
-
-      {fimDeSemana && dataSugerida && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-            <div className="space-y-2">
-              <p className="font-medium">
-                Este vencimento cai em um fim de semana ({nomeDiaSemana(getDay(deISO(vencimento)))}).
-              </p>
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={agendarDiaUtil}
-                  onChange={(e) => setAgendarDiaUtil(e.target.checked)}
-                  className="h-4 w-4 rounded border-amber-400 text-[#1B2B44] focus:ring-[#1B2B44]"
-                />
-                <span>
-                  Agendar pagamento no próximo dia útil (
-                  <strong>{formatarDataBR(dataSugerida)}</strong>)
-                </span>
-              </label>
-            </div>
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void salvar(false);
+        }}
+        className="space-y-5 rounded-xl border border-slate-200 bg-white p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+          <div className="text-xs text-slate-600">
+            <span className="font-semibold text-slate-800">
+              Preenchimento rápido:
+            </span>{" "}
+            anexe o PDF abaixo ou escaneie o código de barras com a câmera.
           </div>
+          <button
+            type="button"
+            onClick={() => setScannerAberto(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#131F33]"
+          >
+            <Camera className="h-4 w-4" />
+            Escanear código de barras
+          </button>
         </div>
-      )}
 
-      <label className="block">
-        <span className="mb-1 block text-sm font-medium text-slate-700">
-          Observações
-        </span>
-        <textarea
-          rows={2}
-          value={observacoes}
-          onChange={(e) => setObservacoes(e.target.value)}
-          placeholder="Anotações internas opcionais"
-          className={inputClasse}
-        />
-      </label>
+        {lendoArquivo && (
+          <p className="flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700">
+            <Loader2 className="h-4 w-4 animate-spin text-[#1B2B44]" />
+            Lendo dados do PDF automaticamente...
+          </p>
+        )}
 
-      <div>
-        <span className="mb-1.5 block text-sm font-medium text-slate-700">
-          Arquivo do boleto (PDF ou imagem)
-        </span>
-        <UploadArquivo
-          rotulo="Selecionar PDF ou imagem do boleto"
-          arquivo={arquivo}
-          onChange={setArquivo}
-        />
-      </div>
+        {avisoLeitura && (
+          <p className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-medium text-sky-900">
+            <Sparkles className="h-4 w-4 shrink-0 text-sky-600" />
+            {avisoLeitura}
+          </p>
+        )}
 
-      {erro && (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {erro}
-        </p>
-      )}
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="block md:col-span-2">
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Descrição *
+            </span>
+            <input
+              value={descricao}
+              onChange={(e) => setDescricao(e.target.value)}
+              placeholder="Ex.: Vidro blindado - lote 12"
+              className={inputClasse}
+            />
+          </label>
 
-      {sucesso && (
-        <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-          <CheckCircle2 className="h-4 w-4" />
-          {sucesso}
-        </p>
-      )}
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Fornecedor
+            </span>
+            <input
+              value={fornecedor}
+              onChange={(e) => setFornecedor(e.target.value)}
+              placeholder="Ex.: AGP"
+              className={inputClasse}
+            />
+          </label>
 
-      <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-        <button
-          type="button"
-          disabled={salvando}
-          onClick={() => router.push("/")}
-          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-        >
-          Cancelar
-        </button>
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Valor (R$) *
+            </span>
+            <input
+              value={valor}
+              onChange={(e) => setValor(e.target.value)}
+              inputMode="decimal"
+              placeholder="0,00"
+              className={inputClasse}
+            />
+          </label>
 
-        <button
-          type="button"
-          disabled={salvando}
-          onClick={() => void salvar(true)}
-          className="rounded-lg border border-[#1B2B44] bg-white px-4 py-2 text-sm font-medium text-[#1B2B44] hover:bg-slate-50 disabled:opacity-60"
-        >
-          Salvar e lançar outro
-        </button>
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Data de vencimento *
+            </span>
+            <input
+              type="date"
+              value={vencimento}
+              onChange={(e) => {
+                setVencimento(e.target.value);
+                setAgendarDiaUtil(false);
+              }}
+              className={inputClasse}
+            />
+          </label>
 
-        <button
-          type="submit"
-          disabled={salvando}
-          className="flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-4 py-2 text-sm font-medium text-white hover:bg-[#131F33] disabled:opacity-60"
-        >
-          {salvando ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Save className="h-4 w-4" />
-          )}
-          Salvar boleto
-        </button>
-      </div>
-    </form>
-  );
-}
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Linha digitável / código de barras
+            </span>
+            <input
+              value={codigo}
+              onChange={(e) => aoDigitarCodigo(e.target.value)}
+              placeholder="Preenchido ao ler PDF ou escanear"
+              className={inputClasse}
+            />
+          </label>
+        </div>
+
+        {fimDeSemana && dataSugerida && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+              <div className="space-y-2">
+                <p className="font-medium">
+                  Este vencimento cai em um fim de semana (
+                  {nomeDiaSemana(getDay(deISO(vencimento)))}).
+                </p>
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={agendarDiaUtil}
+                    onChange={(e) => setAgendarDiaUtil(e.target.checked)}
