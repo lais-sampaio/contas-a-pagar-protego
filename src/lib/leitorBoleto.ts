@@ -1,23 +1,16 @@
-import { NextResponse } from "next/server";
-import { extrairBoletoDeTexto } from "@/lib/leitorBoleto";
+Module not found: Can't resolve 'fs'
 
-export async function POST(request: Request) {
-  try {
-    const formData = await request.formData();
-    const file = formData.get("file") as File | null;
-    if (!file) {
-      return NextResponse.json({ dados: null }, { status: 400 });
-    }
+https://nextjs.org/docs/messages/module-not-found
 
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
+Import trace for requested module:
+./node_modules/pdf-parse/lib/pdf.js/ sync ^\.\/.*\/build\/pdf\.js$
+./node_modules/pdf-parse/lib/pdf-parse.js
+./src/lib/leitorBoleto.ts
+./src/components/boletos/FormBoleto.tsx
 
-    const pdfParse = (await import("pdf-parse/lib/pdf-parse.js")).default;
-    const resultado = await pdfParse(buffer);
-    const dados = extrairBoletoDeTexto(resultado.text || "");
 
-    return NextResponse.json({ dados });
-  } catch {
-    return NextResponse.json({ dados: null }, { status: 200 });
-  }
-}
+> Build failed because of webpack errors
+error Command failed with exit code 1.
+info Visit https://yarnpkg.com/en/docs/cli/run for documentation about this command.
+==> Build failed 😞
+==> Common ways to troubleshoot your deploy: https://render.com/docs/troubleshooting-deploys
