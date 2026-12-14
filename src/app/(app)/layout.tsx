@@ -13,7 +13,7 @@ export default function LayoutApp({ children }: { children: React.ReactNode }) {
             <div className="rounded-lg bg-emerald-600 p-1.5 text-white">
               <Wallet className="h-5 w-5" />
             </div>
-            <span className="font-semibold text-slate-900">Contas a Pagar</span>
+            <span className="font-semibold text-slate-900">PAGAMENTOS PROTEGO</span>
           </Link>
 
           <div className="flex items-center gap-2">
