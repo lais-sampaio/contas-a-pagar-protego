@@ -29,7 +29,7 @@ export default function ScannerDocumentoModal({
   const [imagemUrl, setImagemUrl] = useState<string | null>(null);
   const [cantos, setCantos] = useState<Ponto[]>(CANTOS_INICIAIS);
   const [arrastandoIdx, setArrastandoIdx] = useState<number | null>(null);
-  const [modoLimpo, setModoLimpo] = useState(false); // Padrão: cores originais 100% preservadas
+  const [modoPretoBranco, setModoPretoBranco] = useState(false); // Padrão: Scanner Colorido HD
   const [processando, setProcessando] = useState(false);
 
   const areaRef = useRef<HTMLDivElement | null>(null);
@@ -105,7 +105,8 @@ export default function ScannerDocumentoModal({
       const alturaLeft = Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y);
       const alturaRight = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
 
-      const destW = Math.min(1800, Math.max(900, Math.round(Math.max(larguraTop, larguraBot))));
+      // Alta resolução HD (até 2200px) para impressão nítida
+      const destW = Math.min(2200, Math.max(1100, Math.round(Math.max(larguraTop, larguraBot))));
       const destH = Math.round(
         destW * (Math.max(alturaLeft, alturaRight) / Math.max(larguraTop, larguraBot))
       );
@@ -117,14 +118,23 @@ export default function ScannerDocumentoModal({
       srcCtx.drawImage(img, 0, 0);
       const srcData = srcCtx.getImageData(0, 0, img.width, img.height);
 
+      // Canvas visual (Colorido Scanner HD ou Preto e Branco)
       const outCanvas = document.createElement("canvas");
       outCanvas.width = destW;
       outCanvas.height = destH;
       const outCtx = outCanvas.getContext("2d")!;
       const outData = outCtx.createImageData(destW, destH);
 
+      // Canvas auxiliar de alto contraste só para o leitor automático ler rápido
+      const ocrCanvas = document.createElement("canvas");
+      ocrCanvas.width = destW;
+      ocrCanvas.height = destH;
+      const ocrCtx = ocrCanvas.getContext("2d")!;
+      const ocrData = ocrCtx.createImageData(destW, destH);
+
       const s = srcData.data;
       const d = outData.data;
+      const o = ocrData.data;
       const sw = img.width;
       const sh = img.height;
 
@@ -143,35 +153,60 @@ export default function ScannerDocumentoModal({
           const si = (sy * sw + sx) * 4;
           const di = (y * destW + x) * 4;
 
-          if (modoLimpo) {
-            const lum = 0.299 * s[si] + 0.587 * s[si + 1] + 0.114 * s[si + 2];
-            let val = (lum - 128) * 1.65 + 148;
-            if (val > 215) val = 255;
-            if (val < 35) val = 0;
-            val = Math.min(255, Math.max(0, Math.round(val)));
-            d[di] = val;
-            d[di + 1] = val;
-            d[di + 2] = val;
+          const r = s[si];
+          const g = s[si + 1];
+          const b = s[si + 2];
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+          // Imagem P&B de alto contraste para o OCR ler na hora
+          let pb = (lum - 128) * 1.65 + 148;
+          if (pb > 215) pb = 255;
+          if (pb < 35) pb = 0;
+          pb = Math.min(255, Math.max(0, Math.round(pb)));
+          o[di] = pb;
+          o[di + 1] = pb;
+          o[di + 2] = pb;
+          o[di + 3] = 255;
+
+          if (modoPretoBranco) {
+            d[di] = pb;
+            d[di + 1] = pb;
+            d[di + 2] = pb;
             d[di + 3] = 255;
           } else {
-            // Mantém 100% as cores originais do documento
-            d[di] = s[si];
-            d[di + 1] = s[si + 1];
-            d[di + 2] = s[si + 2];
+            // Scanner Colorido HD: remove sombra acinzentada do papel mantendo cores vivas
+            const maxC = Math.max(r, g, b);
+            const minC = Math.min(r, g, b);
+            const saturacao = maxC === 0 ? 0 : (maxC - minC) / maxC;
+
+            if (lum > 168 && saturacao < 0.22) {
+              // Papel claro sem cor -> branco puro limpo
+              d[di] = 255;
+              d[di + 1] = 255;
+              d[di + 2] = 255;
+            } else {
+              // Realça contraste e nitidez mantendo a cor original
+              const fator = 1.25;
+              d[di] = Math.min(255, Math.max(0, Math.round((r - 128) * fator + 135)));
+              d[di + 1] = Math.min(255, Math.max(0, Math.round((g - 128) * fator + 135)));
+              d[di + 2] = Math.min(255, Math.max(0, Math.round((b - 128) * fator + 135)));
+            }
             d[di + 3] = 255;
           }
         }
       }
 
       outCtx.putImageData(outData, 0, 0);
-      const jpegDataUrl = outCanvas.toDataURL("image/jpeg", 0.92);
+      ocrCtx.putImageData(ocrData, 0, 0);
 
-      const imgBlob = await new Promise<Blob | null>((res) =>
-        outCanvas.toBlob(res, "image/jpeg", 0.92)
+      const jpegDataUrl = outCanvas.toDataURL("image/jpeg", 0.94);
+
+      const ocrBlob = await new Promise<Blob | null>((res) =>
+        ocrCanvas.toBlob(res, "image/jpeg", 0.92)
       );
-      const imgRecortada = new File(
-        [imgBlob || new Blob()],
-        "boleto-recortado.jpg",
+      const imgParaLeitura = new File(
+        [ocrBlob || new Blob()],
+        "boleto-leitura.jpg",
         { type: "image/jpeg" }
       );
 
@@ -184,7 +219,7 @@ export default function ScannerDocumentoModal({
 
       const pageW = pdf.internal.pageSize.getWidth();
       const pageH = pdf.internal.pageSize.getHeight();
-      const margem = 6;
+      const margem = 5;
       const areaW = pageW - margem * 2;
       const areaH = pageH - margem * 2;
 
@@ -200,7 +235,7 @@ export default function ScannerDocumentoModal({
       const nomeArquivo = `boleto-escaneado-${Date.now()}.pdf`;
       const pdfFile = new File([pdfBlob], nomeArquivo, { type: "application/pdf" });
 
-      onConcluir(pdfFile, imgRecortada);
+      onConcluir(pdfFile, imgParaLeitura);
       onFechar();
     } finally {
       setProcessando(false);
@@ -219,7 +254,7 @@ export default function ScannerDocumentoModal({
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <div className="flex items-center gap-2 font-semibold text-slate-900">
             <Camera className="h-5 w-5 text-[#1B2B44]" />
-            <span>Escanear Boleto (PDF Original)</span>
+            <span>Escanear Boleto (PDF Colorido HD)</span>
           </div>
           <button
             type="button"
@@ -242,7 +277,7 @@ export default function ScannerDocumentoModal({
                 </p>
                 <p className="text-xs text-slate-500">
                   Na próxima tela você puxa os 4 cantos para recortar as bordas e
-                  gerar o PDF colorido original.
+                  gerar o PDF colorido em alta resolução.
                 </p>
               </div>
               <button
@@ -325,12 +360,12 @@ export default function ScannerDocumentoModal({
               <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs">
                 <span className="flex items-center gap-2 font-medium text-slate-800">
                   <Sparkles className="h-4 w-4 text-[#1B2B44]" />
-                  Converter para Preto e Branco (alto contraste)
+                  Converter para Preto e Branco (opcional)
                 </span>
                 <input
                   type="checkbox"
-                  checked={modoLimpo}
-                  onChange={(e) => setModoLimpo(e.target.checked)}
+                  checked={modoPretoBranco}
+                  onChange={(e) => setModoPretoBranco(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-[#1B2B44]"
                 />
               </label>
