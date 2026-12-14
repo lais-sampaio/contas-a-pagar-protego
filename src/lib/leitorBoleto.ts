@@ -49,6 +49,7 @@ export function formatarLinhaDigitavel(digitos: string): string {
   }
   return d;
 }
+
 export function decodificarBoleto(codigoBruto: string): DadosBoletoLido | null {
   const apenasDigitos = codigoBruto.replace(/\D/g, "");
   if (apenasDigitos.length < 44) return null;
@@ -92,7 +93,6 @@ export function decodificarBoleto(codigoBruto: string): DadosBoletoLido | null {
     vencimento,
   };
 }
-
 export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   const regexBancario =
     /\d{5}[\.\s]?\d{5}[\s]+\d{5}[\.\s]?\d{6}[\s]+\d{5}[\.\s]?\d{6}[\s]+\d[\s]+\d{14}/;
@@ -125,22 +125,73 @@ export async function extrairDadosDePDF(file: File): Promise<DadosBoletoLido | n
   return json.dados ?? null;
 }
 
+async function prepararImagem(file: File, rotacionar90: boolean): Promise<File> {
+  const bitmap = await createImageBitmap(file);
+  const maxLado = 1600;
+  const escala = Math.min(1, maxLado / Math.max(bitmap.width, bitmap.height));
+  const w = Math.round(bitmap.width * escala);
+  const h = Math.round(bitmap.height * escala);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = rotacionar90 ? h : w;
+  canvas.height = rotacionar90 ? w : h;
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return file;
+
+  ctx.filter = "grayscale(1) contrast(1.4)";
+  if (rotacionar90) {
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(bitmap, -w / 2, -h / 2, w, h);
+  } else {
+    ctx.drawImage(bitmap, 0, 0, w, h);
+  }
+
+  const blob = await new Promise<Blob | null>((res) =>
+    canvas.toBlob(res, "image/jpeg", 0.9)
+  );
+  return blob ? new File([blob], "boleto.jpg", { type: "image/jpeg" }) : file;
+}
+
 export async function extrairDadosDeImagem(file: File): Promise<DadosBoletoLido | null> {
+  // 1. Tenta leitor de código de barras (normal e girado 90°)
   try {
     const { Html5Qrcode } = await import("html5-qrcode");
     const divTemp = document.createElement("div");
     divTemp.id = "leitor-temp-" + Date.now();
     divTemp.style.display = "none";
     document.body.appendChild(divTemp);
+
     try {
       const leitor = new Html5Qrcode(divTemp.id, false);
-      const resultado = await leitor.scanFile(file, false);
-      return decodificarBoleto(resultado);
+      for (const girar of [false, true]) {
+        try {
+          const imgOtimizada = await prepararImagem(file, girar);
+          const resultado = await leitor.scanFile(imgOtimizada, false);
+          const dados = decodificarBoleto(resultado);
+          if (dados) return dados;
+        } catch {
+          // Tenta próxima orientação
+        }
+      }
     } finally {
       divTemp.remove();
     }
   } catch {
-    return null;
+    // Segue para OCR
   }
-}
 
+  // 2. Fallback: lê os números da linha digitável impressos na foto via OCR
+  try {
+    const Tesseract = await import("tesseract.js");
+    const imgOtimizada = await prepararImagem(file, false);
+    const { data } = await Tesseract.recognize(imgOtimizada, "eng");
+    const dadosTexto = extrairBoletoDeTexto(data.text || "");
+    if (dadosTexto) return dadosTexto;
+  } catch {
+    // Foto sem números legíveis
+  }
+
+  return null;
+}
