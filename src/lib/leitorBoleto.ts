@@ -98,7 +98,7 @@ export function decodificarBoleto(codigoBruto: string): DadosBoletoLido | null {
 
 export async function extrairDadosDePDF(file: File): Promise<DadosBoletoLido | null> {
   const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com{pdfjs.version}/build/pdf.worker.min.mjs`;
+   pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com{pdfjs.version}/build/pdf.worker.min.mjs`;
 
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjs.getDocument({ data: buffer }).promise;
