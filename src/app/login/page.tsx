@@ -14,7 +14,7 @@ export default function PaginaLogin() {
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
       <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
         <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <div className="rounded-xl bg-emerald-600 p-3 text-white">
+          <div className="rounded-xl bg-[#1B2B44] p-3 text-white">
             <Wallet className="h-6 w-6" />
           </div>
           <h1 className="text-xl font-semibold text-slate-900">PAGAMENTOS PROTEGO</h1>
@@ -31,7 +31,7 @@ export default function PaginaLogin() {
                 type="email"
                 required
                 autoComplete="email"
-                className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-[#1B2B44] focus:ring-2 focus:ring-slate-200"
               />
             </div>
           </label>
@@ -45,7 +45,7 @@ export default function PaginaLogin() {
                 type="password"
                 required
                 autoComplete="current-password"
-                className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-[#1B2B44] focus:ring-2 focus:ring-slate-200"
               />
             </div>
           </label>
@@ -59,7 +59,7 @@ export default function PaginaLogin() {
           <button
             type="submit"
             disabled={pendente}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#1B2B44] py-2.5 text-sm font-medium text-white transition hover:bg-[#131F33] disabled:opacity-60"
           >
             {pendente && <Loader2 className="h-4 w-4 animate-spin" />}
             Entrar
