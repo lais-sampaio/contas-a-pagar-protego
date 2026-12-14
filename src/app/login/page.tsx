@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Loader2, Lock, Mail, Wallet } from "lucide-react";
+import { Loader2, Lock, Mail } from "lucide-react";
 import { entrar, type EstadoLogin } from "./actions";
 
 export default function PaginaLogin() {
@@ -13,10 +13,12 @@ export default function PaginaLogin() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
       <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <div className="rounded-xl bg-[#1B2B44] p-3 text-white">
-            <Wallet className="h-6 w-6" />
-          </div>
+        <div className="mb-6 flex flex-col items-center gap-2.5 text-center">
+          <img
+            src="/logo.jpeg"
+            alt="Protego Blindagens"
+            className="h-14 w-14 rounded-xl object-cover shadow-sm"
+          />
           <h1 className="text-xl font-semibold text-slate-900">PAGAMENTOS PROTEGO</h1>
           <p className="text-sm text-slate-500">Entre para gerenciar seus boletos</p>
         </div>
