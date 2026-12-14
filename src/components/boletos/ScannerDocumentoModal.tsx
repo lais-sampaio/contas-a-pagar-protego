@@ -29,7 +29,7 @@ export default function ScannerDocumentoModal({
   const [imagemUrl, setImagemUrl] = useState<string | null>(null);
   const [cantos, setCantos] = useState<Ponto[]>(CANTOS_INICIAIS);
   const [arrastandoIdx, setArrastandoIdx] = useState<number | null>(null);
-  const [modoPretoBranco, setModoPretoBranco] = useState(false); // Padrão: Scanner Colorido HD
+  const [modoPretoBranco, setModoPretoBranco] = useState(false);
   const [processando, setProcessando] = useState(false);
 
   const areaRef = useRef<HTMLDivElement | null>(null);
@@ -69,7 +69,7 @@ export default function ScannerDocumentoModal({
         URL.revokeObjectURL(imagemUrl);
         setImagemUrl(URL.createObjectURL(blob));
         setCantos(CANTOS_INICIAIS);
-      }, "image/jpeg", 0.95);
+      }, "image/jpeg", 0.96);
     };
     img.src = imagemUrl;
   }
@@ -105,11 +105,13 @@ export default function ScannerDocumentoModal({
       const alturaLeft = Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y);
       const alturaRight = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
 
-      // Alta resolução HD (até 2200px) para impressão nítida
-      const destW = Math.min(2200, Math.max(1100, Math.round(Math.max(larguraTop, larguraBot))));
-      const destH = Math.round(
-        destW * (Math.max(alturaLeft, alturaRight) / Math.max(larguraTop, larguraBot))
-      );
+      const larguraMedia = (larguraTop + larguraBot) / 2;
+      const alturaMedia = (alturaLeft + alturaRight) / 2;
+
+      const maxDim = 2400;
+      const escala = Math.min(2, maxDim / Math.max(larguraMedia, alturaMedia));
+      const destW = Math.round(larguraMedia * escala);
+      const destH = Math.round(alturaMedia * escala);
 
       const srcCanvas = document.createElement("canvas");
       srcCanvas.width = img.width;
@@ -118,14 +120,12 @@ export default function ScannerDocumentoModal({
       srcCtx.drawImage(img, 0, 0);
       const srcData = srcCtx.getImageData(0, 0, img.width, img.height);
 
-      // Canvas visual (Colorido Scanner HD ou Preto e Branco)
       const outCanvas = document.createElement("canvas");
       outCanvas.width = destW;
       outCanvas.height = destH;
       const outCtx = outCanvas.getContext("2d")!;
       const outData = outCtx.createImageData(destW, destH);
 
-      // Canvas auxiliar de alto contraste só para o leitor automático ler rápido
       const ocrCanvas = document.createElement("canvas");
       ocrCanvas.width = destW;
       ocrCanvas.height = destH;
@@ -147,21 +147,34 @@ export default function ScannerDocumentoModal({
 
         for (let x = 0; x < destW; x++) {
           const u = x / (destW - 1);
-          const sx = Math.min(sw - 1, Math.max(0, Math.round(leftX + (rightX - leftX) * u)));
-          const sy = Math.min(sh - 1, Math.max(0, Math.round(leftY + (rightY - leftY) * u)));
+          const fx = leftX + (rightX - leftX) * u;
+          const fy = leftY + (rightY - leftY) * u;
 
-          const si = (sy * sw + sx) * 4;
+          const x0 = Math.min(sw - 2, Math.max(0, Math.floor(fx)));
+          const y0 = Math.min(sh - 2, Math.max(0, Math.floor(fy)));
+          const dx = fx - x0;
+          const dy = fy - y0;
+
+          const i00 = (y0 * sw + x0) * 4;
+          const i10 = (y0 * sw + (x0 + 1)) * 4;
+          const i01 = ((y0 + 1) * sw + x0) * 4;
+          const i11 = ((y0 + 1) * sw + (x0 + 1)) * 4;
+
+          const w00 = (1 - dx) * (1 - dy);
+          const w10 = dx * (1 - dy);
+          const w01 = (1 - dx) * dy;
+          const w11 = dx * dy;
+
+          const r = s[i00] * w00 + s[i10] * w10 + s[i01] * w01 + s[i11] * w11;
+          const g = s[i00 + 1] * w00 + s[i10 + 1] * w10 + s[i01 + 1] * w01 + s[i11 + 1] * w11;
+          const b = s[i00 + 2] * w00 + s[i10 + 2] * w10 + s[i01 + 2] * w01 + s[i11 + 2] * w11;
+
           const di = (y * destW + x) * 4;
-
-          const r = s[si];
-          const g = s[si + 1];
-          const b = s[si + 2];
           const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
-          // Imagem P&B de alto contraste para o OCR ler na hora
-          let pb = (lum - 128) * 1.65 + 148;
-          if (pb > 215) pb = 255;
-          if (pb < 35) pb = 0;
+          let pb = (lum - 128) * 1.7 + 150;
+          if (pb > 210) pb = 255;
+          if (pb < 40) pb = 0;
           pb = Math.min(255, Math.max(0, Math.round(pb)));
           o[di] = pb;
           o[di + 1] = pb;
@@ -174,22 +187,19 @@ export default function ScannerDocumentoModal({
             d[di + 2] = pb;
             d[di + 3] = 255;
           } else {
-            // Scanner Colorido HD: remove sombra acinzentada do papel mantendo cores vivas
             const maxC = Math.max(r, g, b);
             const minC = Math.min(r, g, b);
             const saturacao = maxC === 0 ? 0 : (maxC - minC) / maxC;
 
-            if (lum > 168 && saturacao < 0.22) {
-              // Papel claro sem cor -> branco puro limpo
+            if (lum > 148 && saturacao < 0.24) {
               d[di] = 255;
               d[di + 1] = 255;
               d[di + 2] = 255;
             } else {
-              // Realça contraste e nitidez mantendo a cor original
-              const fator = 1.25;
-              d[di] = Math.min(255, Math.max(0, Math.round((r - 128) * fator + 135)));
-              d[di + 1] = Math.min(255, Math.max(0, Math.round((g - 128) * fator + 135)));
-              d[di + 2] = Math.min(255, Math.max(0, Math.round((b - 128) * fator + 135)));
+              const fator = 1.28;
+              d[di] = Math.min(255, Math.max(0, Math.round((r - 128) * fator + 132)));
+              d[di + 1] = Math.min(255, Math.max(0, Math.round((g - 128) * fator + 132)));
+              d[di + 2] = Math.min(255, Math.max(0, Math.round((b - 128) * fator + 132)));
             }
             d[di + 3] = 255;
           }
@@ -199,7 +209,7 @@ export default function ScannerDocumentoModal({
       outCtx.putImageData(outData, 0, 0);
       ocrCtx.putImageData(ocrData, 0, 0);
 
-      const jpegDataUrl = outCanvas.toDataURL("image/jpeg", 0.94);
+      const jpegDataUrl = outCanvas.toDataURL("image/jpeg", 0.96);
 
       const ocrBlob = await new Promise<Blob | null>((res) =>
         ocrCanvas.toBlob(res, "image/jpeg", 0.92)
@@ -219,7 +229,7 @@ export default function ScannerDocumentoModal({
 
       const pageW = pdf.internal.pageSize.getWidth();
       const pageH = pdf.internal.pageSize.getHeight();
-      const margem = 5;
+      const margem = 6;
       const areaW = pageW - margem * 2;
       const areaH = pageH - margem * 2;
 
@@ -402,3 +412,6 @@ export default function ScannerDocumentoModal({
     </div>
   );
 }
+
+
+
