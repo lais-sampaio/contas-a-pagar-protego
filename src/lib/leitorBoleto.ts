@@ -1,4 +1,4 @@
- export interface DadosBoletoLido {
+export interface DadosBoletoLido {
   linhaDigitavel: string;
   valor: number | null;
   vencimento: string | null;
@@ -96,9 +96,28 @@ export function decodificarBoleto(codigoBruto: string): DadosBoletoLido | null {
   };
 }
 
+function extrairDeTexto(texto: string): DadosBoletoLido | null {
+  const regexBancario =
+    /\d{5}[\.\s]?\d{5}[\s]+\d{5}[\.\s]?\d{6}[\s]+\d{5}[\.\s]?\d{6}[\s]+\d[\s]+\d{14}/;
+  const regexArrecadacao =
+    /8\d{10}[\s-]?\d[\s]+\d{11}[\s-]?\d[\s]+\d{11}[\s-]?\d[\s]+\d{11}[\s-]?\d/;
+
+  const matchBancario = texto.match(regexBancario);
+  if (matchBancario) return decodificarBoleto(matchBancario[0]);
+
+  const matchArrecadacao = texto.match(regexArrecadacao);
+  if (matchArrecadacao) return decodificarBoleto(matchArrecadacao[0]);
+
+  const sequencia = texto.replace(/[^\d\s]/g, "").match(/(?:\d\s*){47,48}/);
+  if (sequencia) return decodificarBoleto(sequencia[0]);
+
+  return null;
+}
+
 export async function extrairDadosDePDF(file: File): Promise<DadosBoletoLido | null> {
   const pdfjs = await import("pdfjs-dist");
-   pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com{pdfjs.version}/build/pdf.worker.min.mjs`;
+  const cdnBase = "https://jsdelivr.net@";
+  pdfjs.GlobalWorkerOptions.workerSrc = `${cdnBase}${pdfjs.version}/build/pdf.worker.min.mjs`;
 
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjs.getDocument({ data: buffer }).promise;
@@ -112,19 +131,44 @@ export async function extrairDadosDePDF(file: File): Promise<DadosBoletoLido | n
     textoCompleto += " " + strings.join(" ");
   }
 
-  const regexBancario =
-    /\d{5}[\.\s]?\d{5}[\s]+\d{5}[\.\s]?\d{6}[\s]+\d{5}[\.\s]?\d{6}[\s]+\d[\s]+\d{14}/;
-  const regexArrecadacao =
-    /8\d{10}[\s-]?\d[\s]+\d{11}[\s-]?\d[\s]+\d{11}[\s-]?\d[\s]+\d{11}[\s-]?\d/;
+  return extrairDeTexto(textoCompleto);
+}
 
-  const matchBancario = textoCompleto.match(regexBancario);
-  if (matchBancario) return decodificarBoleto(matchBancario[0]);
+export async function extrairDadosDeImagem(file: File): Promise<DadosBoletoLido | null> {
+  // 1. Tenta leitor nativo do navegador (BarcodeDetector) se disponível
+  if (typeof window !== "undefined" && "BarcodeDetector" in window) {
+    try {
+      const Detector = (window as any).BarcodeDetector;
+      const detector = new Detector({ formats: ["itf", "code_128"] });
+      const bitmap = await createImageBitmap(file);
+      const codigos = await detector.detect(bitmap);
+      for (const item of codigos) {
+        const dados = decodificarBoleto(item.rawValue || "");
+        if (dados) return dados;
+      }
+    } catch {
+      // Segue para próxima tentativa
+    }
+  }
 
-  const matchArrecadacao = textoCompleto.match(regexArrecadacao);
-  if (matchArrecadacao) return decodificarBoleto(matchArrecadacao[0]);
-
-  const sequencia = textoCompleto.replace(/[^\d\s]/g, "").match(/(?:\d\s*){47,48}/);
-  if (sequencia) return decodificarBoleto(sequencia[0]);
+  // 2. Tenta leitor via html5-qrcode na imagem anexada
+  try {
+    const { Html5Qrcode } = await import("html5-qrcode");
+    const divTemp = document.createElement("div");
+    divTemp.id = "leitor-temp-" + Date.now();
+    divTemp.style.display = "none";
+    document.body.appendChild(divTemp);
+    try {
+      const leitor = new Html5Qrcode(divTemp.id, false);
+      const resultado = await leitor.scanFile(file, false);
+      const dados = decodificarBoleto(resultado);
+      if (dados) return dados;
+    } finally {
+      divTemp.remove();
+    }
+  } catch {
+    // Imagem sem código legível
+  }
 
   return null;
 }
