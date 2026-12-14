@@ -27,7 +27,7 @@ export default function CelulaDia({ dia, resumo, hoje, selecionado }: Props) {
       ? "bg-amber-100 text-amber-800"
       : tudoPago
         ? "bg-emerald-100 text-emerald-700"
-        : "bg-sky-100 text-sky-700";
+        : "bg-slate-200 text-[#1B2B44]";
 
   const dicas: string[] = [];
   if (atrasado) dicas.push("Há boletos vencidos neste dia");
@@ -49,8 +49,8 @@ export default function CelulaDia({ dia, resumo, hoje, selecionado }: Props) {
           : "bg-slate-50 opacity-60",
         alertaFimDeSemana && "bg-amber-50",
         atrasado && "bg-red-50",
-        ehHoje && "ring-2 ring-inset ring-emerald-500",
-        selecionado && "ring-2 ring-inset ring-sky-500"
+        ehHoje && "ring-2 ring-inset ring-[#1B2B44]",
+        selecionado && "ring-2 ring-inset ring-sky-600"
       )}
     >
       <div className="flex items-start justify-between">
@@ -58,7 +58,7 @@ export default function CelulaDia({ dia, resumo, hoje, selecionado }: Props) {
           className={cn(
             "flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold sm:text-sm",
             ehHoje
-              ? "bg-emerald-600 text-white"
+              ? "bg-[#1B2B44] text-white"
               : dia.doMesAtual
                 ? "text-slate-800"
                 : "text-slate-400"
