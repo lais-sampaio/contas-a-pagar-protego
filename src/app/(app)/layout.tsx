@@ -10,7 +10,7 @@ export default function LayoutApp({ children }: { children: React.ReactNode }) {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
           <Link href="/" className="flex items-center gap-2">
-            <div className="rounded-lg bg-emerald-600 p-1.5 text-white">
+            <div className="rounded-lg bg-[#1B2B44] p-1.5 text-white">
               <Wallet className="h-5 w-5" />
             </div>
             <span className="font-semibold text-slate-900">PAGAMENTOS PROTEGO</span>
@@ -19,7 +19,7 @@ export default function LayoutApp({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2">
             <Link
               href="/boletos/novo"
-              className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
+              className="flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#131F33]"
             >
               <Plus className="h-4 w-4" />
               Novo boleto
