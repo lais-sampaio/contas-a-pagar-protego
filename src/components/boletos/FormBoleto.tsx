@@ -76,7 +76,7 @@ export default function FormBoleto({
     setAvisoLeitura(null);
     if (!novoArquivo) return;
 
-        setLendoArquivo(true);
+    setLendoArquivo(true);
     try {
       if (novoArquivo.type === "application/pdf") {
         const dados = await extrairDadosDePDF(novoArquivo);
@@ -84,7 +84,7 @@ export default function FormBoleto({
           aplicarDadosLidos(dados, "PDF");
         } else {
           setAvisoLeitura(
-            "PDF anexado! Este PDF é uma imagem sem texto selecionável — preencha valor e vencimento manualmente."
+            "PDF anexado! Não encontramos texto selecionável — preencha valor e vencimento manualmente."
           );
         }
       } else if (novoArquivo.type.startsWith("image/")) {
@@ -93,7 +93,7 @@ export default function FormBoleto({
           aplicarDadosLidos(dados, "foto");
         } else {
           setAvisoLeitura(
-            "Foto anexada! Não conseguimos ler os números pela foto — tente tirar mais de perto na linha digitável ou preencha manualmente."
+            "Foto anexada! Não conseguimos ler os números pela foto — preencha valor e vencimento manualmente."
           );
         }
       }
@@ -102,7 +102,7 @@ export default function FormBoleto({
     } finally {
       setLendoArquivo(false);
     }
-
+  }
   function aoDigitarCodigo(novoCodigo: string) {
     setCodigo(novoCodigo);
     const dig = novoCodigo.replace(/\D/g, "");
@@ -117,6 +117,7 @@ export default function FormBoleto({
       }
     }
   }
+
   function limpar() {
     setDescricao("");
     setFornecedor("");
@@ -340,4 +341,3 @@ export default function FormBoleto({
     </form>
   );
 }
-
