@@ -1,8 +1,9 @@
-import { gradeDoMes, hojeISO, parseMesParam } from "@/lib/datas";
+import { gradeDoMes, hojeISO, mesParam, parseMesParam } from "@/lib/datas";
 import { buscarBoletosPeriodo } from "@/lib/queries/boletos";
 import NavegacaoPeriodo from "@/components/calendario/NavegacaoPeriodo";
 import ResumoDoMes from "@/components/calendario/ResumoDoMes";
 import CalendarioMensal from "@/components/calendario/CalendarioMensal";
+import PainelDia from "@/components/boletos/PainelDia";
 
 interface Props {
   searchParams: Promise<{ mes?: string; dia?: string }>;
@@ -21,6 +22,10 @@ export default async function PaginaCalendario({ searchParams }: Props) {
     grade[0].iso,
     grade[grade.length - 1].iso
   );
+
+  const boletosDoDia = diaSelecionado
+    ? boletos.filter((b) => b.data_pagamento_prevista === diaSelecionado)
+    : [];
 
   return (
     <div className="space-y-4">
@@ -41,8 +46,15 @@ export default async function PaginaCalendario({ searchParams }: Props) {
         diaSelecionado={diaSelecionado}
       />
 
-      {/* Etapa 5: aqui entra o PainelDia, com
-          boletos.filter(b => b.data_pagamento_prevista === diaSelecionado) */}
+      {diaSelecionado && (
+        <PainelDia
+          dia={diaSelecionado}
+          boletos={boletosDoDia}
+          hoje={hoje}
+          fecharHref={`/?mes=${mesParam(ano, mes)}`}
+        />
+      )}
     </div>
   );
 }
+
