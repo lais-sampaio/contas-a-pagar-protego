@@ -15,7 +15,7 @@ interface Props {
 }
 
 const selectClasse =
-  "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
+  "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 outline-none focus:border-[#1B2B44] focus:ring-2 focus:ring-slate-200";
 
 const botaoSetaClasse =
   "rounded-lg border border-slate-300 bg-white p-2 text-slate-700 transition hover:bg-slate-50";
@@ -103,7 +103,7 @@ export default function NavegacaoPeriodo({ ano, mes, hoje, visao }: Props) {
             className={cn(
               "px-3 py-2",
               visao === "mensal"
-                ? "bg-emerald-600 text-white"
+                ? "bg-[#1B2B44] text-white"
                 : "text-slate-700 hover:bg-slate-50"
             )}
           >
@@ -114,7 +114,7 @@ export default function NavegacaoPeriodo({ ano, mes, hoje, visao }: Props) {
             className={cn(
               "px-3 py-2",
               visao === "anual"
-                ? "bg-emerald-600 text-white"
+                ? "bg-[#1B2B44] text-white"
                 : "text-slate-700 hover:bg-slate-50"
             )}
           >
