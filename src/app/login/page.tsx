@@ -17,7 +17,7 @@ export default function PaginaLogin() {
           <div className="rounded-xl bg-emerald-600 p-3 text-white">
             <Wallet className="h-6 w-6" />
           </div>
-          <h1 className="text-xl font-semibold text-slate-900">Contas a Pagar</h1>
+          <h1 className="text-xl font-semibold text-slate-900">PAGAMENTOS PROTEGO</h1>
           <p className="text-sm text-slate-500">Entre para gerenciar seus boletos</p>
         </div>
 
