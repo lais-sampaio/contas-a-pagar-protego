@@ -1,40 +1,48 @@
-import { hojeISO, parseMesParam } from "@/lib/datas";
-import { listarBoletosDoMes } from "@/lib/queries/boletos";
+import { gradeDoMes, hojeISO, parseMesParam } from "@/lib/datas";
+import { buscarBoletosPeriodo } from "@/lib/queries/boletos";
+import NavegacaoPeriodo from "@/components/calendario/NavegacaoPeriodo";
+import ResumoDoMes from "@/components/calendario/ResumoDoMes";
 import CalendarioMensal from "@/components/calendario/CalendarioMensal";
-import PainelDia from "@/components/boletos/PainelDia";
 
 interface Props {
   searchParams: Promise<{ mes?: string; dia?: string }>;
 }
 
-export default async function PaginaCalendarioMensal({ searchParams }: Props) {
+export default async function PaginaCalendario({ searchParams }: Props) {
   const params = await searchParams;
+
   const hoje = hojeISO();
   const { ano, mes } = parseMesParam(params.mes, hoje);
-  const boletos = await listarBoletosDoMes(ano, mes);
-
   const diaSelecionado =
-    params.dia && /^\d{4}-\d{2}-\d{2}$/.test(params.dia) ? params.dia : hoje;
+    params.dia && /^\d{4}-\d{2}-\d{2}$/.test(params.dia) ? params.dia : null;
 
-  const boletosDoDia = boletos.filter(
-    (b) => b.data_pagamento_prevista === diaSelecionado
+  const grade = gradeDoMes(ano, mes);
+  const { boletos, erro } = await buscarBoletosPeriodo(
+    grade[0].iso,
+    grade[grade.length - 1].iso
   );
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+    <div className="space-y-4">
+      <NavegacaoPeriodo ano={ano} mes={mes} hoje={hoje} visao="mensal" />
+
+      {erro && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          Não foi possível carregar os boletos: {erro}
+        </p>
+      )}
+
+      <ResumoDoMes boletos={boletos} ano={ano} mes={mes} />
+
       <CalendarioMensal
-        ano={ano}
-        mes={mes}
-        hoje={hoje}
+        grade={grade}
         boletos={boletos}
+        hoje={hoje}
         diaSelecionado={diaSelecionado}
       />
 
-      <PainelDia
-        dia={diaSelecionado}
-        hoje={hoje}
-        boletos={boletosDoDia}
-      />
+      {/* Etapa 5: aqui entra o PainelDia, com
+          boletos.filter(b => b.data_pagamento_prevista === diaSelecionado) */}
     </div>
   );
 }
