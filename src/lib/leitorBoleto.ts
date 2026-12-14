@@ -117,7 +117,6 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   const matchArrecadacao = limpo.match(regexArrecadacao);
   if (matchArrecadacao) return decodificarBoleto(matchArrecadacao[0]);
 
-  // Busca por linha a linha procurando 47 ou 48 dígitos seguidos
   for (const linha of limpo.split(/\r?\n/)) {
     const digitosLinha = linha.replace(/\D/g, "");
     if (digitosLinha.length === 47 || digitosLinha.length === 48) {
@@ -145,7 +144,45 @@ export async function extrairDadosDePDF(file: File): Promise<DadosBoletoLido | n
   return json.dados ?? null;
 }
 
-async function prepararImagem(file: File, rotacionar90: boolean): Promise<string> {
+function gerarRecorteAmpliado(
+  img: HTMLImageElement,
+  inicioY: number,
+  alturaPerc: number,
+  rotacionar90: boolean
+): string {
+  const srcX = 0;
+  const srcY = Math.round(img.height * inicioY);
+  const srcW = img.width;
+  const srcH = Math.round(img.height * alturaPerc);
+
+  const maxLado = 2200;
+  const escala = Math.min(2, maxLado / Math.max(srcW, srcH));
+  const w = Math.round(srcW * escala);
+  const h = Math.round(srcH * escala);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = rotacionar90 ? h : w;
+  canvas.height = rotacionar90 ? w : h;
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.filter = "grayscale(1) contrast(1.75)";
+
+  if (rotacionar90) {
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(img, srcX, srcY, srcW, srcH, -w / 2, -h / 2, w, h);
+  } else {
+    ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, w, h);
+  }
+
+  return canvas.toDataURL("image/jpeg", 0.94);
+}
+
+export async function extrairDadosDeImagem(file: File): Promise<DadosBoletoLido | null> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -155,84 +192,63 @@ async function prepararImagem(file: File, rotacionar90: boolean): Promise<string
       el.src = url;
     });
 
-    const maxLado = 1400;
-    const escala = Math.min(1, maxLado / Math.max(img.width, img.height));
-    const w = Math.round(img.width * escala);
-    const h = Math.round(img.height * escala);
+    const recortes = [
+      gerarRecorteAmpliado(img, 0.58, 0.42, false),
+      gerarRecorteAmpliado(img, 0.0, 0.42, false),
+      gerarRecorteAmpliado(img, 0.0, 1.0, false),
+      gerarRecorteAmpliado(img, 0.0, 1.0, true),
+    ].filter(Boolean);
 
-    const canvas = document.createElement("canvas");
-    canvas.width = rotacionar90 ? h : w;
-    canvas.height = rotacionar90 ? w : h;
+    try {
+      const { createWorker } = await import("tesseract.js");
+      const worker = await createWorker("eng");
+      await worker.setParameters({
+        tessedit_char_whitelist: "0123456789.- ",
+      });
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return url;
-
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.filter = "grayscale(1) contrast(1.6)";
-
-    if (rotacionar90) {
-      ctx.translate(canvas.width / 2, canvas.height / 2);
-      ctx.rotate(Math.PI / 2);
-      ctx.drawImage(img, -w / 2, -h / 2, w, h);
-    } else {
-      ctx.drawImage(img, 0, 0, w, h);
+      try {
+        for (const dataUrl of recortes) {
+          const { data } = await worker.recognize(dataUrl);
+          const dadosTexto = extrairBoletoDeTexto(data.text || "");
+          if (dadosTexto) return dadosTexto;
+        }
+      } finally {
+        await worker.terminate();
+      }
+    } catch {
+      // Segue para leitor de código de barras
     }
 
-    return canvas.toDataURL("image/jpeg", 0.92);
+    try {
+      const { Html5Qrcode } = await import("html5-qrcode");
+      const divTemp = document.createElement("div");
+      divTemp.id = "leitor-temp-" + Date.now();
+      divTemp.style.display = "none";
+      document.body.appendChild(divTemp);
+
+      try {
+        const leitor = new Html5Qrcode(divTemp.id, false);
+        for (const dataUrl of recortes) {
+          try {
+            const res = await fetch(dataUrl);
+            const blob = await res.blob();
+            const imgFile = new File([blob], "boleto.jpg", { type: "image/jpeg" });
+            const resultado = await leitor.scanFile(imgFile, false);
+            const dados = decodificarBoleto(resultado);
+            if (dados) return dados;
+          } catch {
+            // Tenta próximo recorte
+          }
+        }
+      } finally {
+        divTemp.remove();
+      }
+    } catch {
+      // Sem código legível
+    }
+
+    return null;
   } finally {
     URL.revokeObjectURL(url);
   }
-}
-
-export async function extrairDadosDeImagem(file: File): Promise<DadosBoletoLido | null> {
-  const dataUrlNormal = await prepararImagem(file, false);
-
-  // 1. OCR focado apenas em dígitos (muito mais rápido e assertivo no celular)
-  try {
-    const { createWorker } = await import("tesseract.js");
-    const worker = await createWorker("eng");
-    await worker.setParameters({
-      tessedit_char_whitelist: "0123456789.- ",
-    });
-    const { data } = await worker.recognize(dataUrlNormal);
-    await worker.terminate();
-
-    const dadosTexto = extrairBoletoDeTexto(data.text || "");
-    if (dadosTexto) return dadosTexto;
-  } catch {
-    // Segue para leitor de código de barras
-  }
-
-  // 2. Fallback: leitor de código de barras (normal e girado 90°)
-  try {
-    const { Html5Qrcode } = await import("html5-qrcode");
-    const divTemp = document.createElement("div");
-    divTemp.id = "leitor-temp-" + Date.now();
-    divTemp.style.display = "none";
-    document.body.appendChild(divTemp);
-
-    try {
-      const leitor = new Html5Qrcode(divTemp.id, false);
-      for (const girar of [false, true]) {
-        try {
-          const dataUrl = girar ? await prepararImagem(file, true) : dataUrlNormal;
-          const res = await fetch(dataUrl);
-          const blob = await res.blob();
-          const imgFile = new File([blob], "boleto.jpg", { type: "image/jpeg" });
-          const resultado = await leitor.scanFile(imgFile, false);
-          const dados = decodificarBoleto(resultado);
-          if (dados) return dados;
-        } catch {
-          // Tenta próxima orientação
-        }
-      }
-    } finally {
-      divTemp.remove();
-    }
-  } catch {
-    // Sem código legível
-  }
-
-  return null;
 }
