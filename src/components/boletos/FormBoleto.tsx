@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { getDay } from "date-fns";
 import { AlertTriangle, CheckCircle2, Loader2, Save } from "lucide-react";
 import { criarBoleto } from "@/lib/actions/boletos";
 import { deISO, ehFimDeSemana, proximoDiaUtil } from "@/lib/datas";
@@ -11,14 +10,13 @@ import { enviarArquivo, removerArquivoEnviado } from "@/lib/storage";
 import UploadArquivo from "@/components/boletos/UploadArquivo";
 
 const inputClasse =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#1B2B44] focus:ring-2 focus:ring-slate-200";
 
 export default function FormBoleto({
   vencimentoInicial = "",
 }: {
   vencimentoInicial?: string;
 }) {
-
   const router = useRouter();
 
   const [descricao, setDescricao] = useState("");
@@ -176,87 +174,100 @@ export default function FormBoleto({
           <input
             value={codigo}
             onChange={(e) => setCodigo(e.target.value)}
+            placeholder="Opcional"
             className={inputClasse}
           />
         </label>
       </div>
 
       {fimDeSemana && dataSugerida && (
-        <div className="flex gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-          <div className="space-y-2 text-sm text-amber-900">
-            <p>
-              Esse vencimento cai em um{" "}
-              <strong>
-                {nomeDiaSemana(getDay(deISO(vencimento))).toLowerCase()}
-              </strong>
-              . Ele vai aparecer com alerta no calendário até você transferir o
-              pagamento.
-            </p>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={agendarDiaUtil}
-                onChange={(e) => setAgendarDiaUtil(e.target.checked)}
-                className="h-4 w-4 accent-emerald-600"
-              />
-              Já agendar o pagamento para{" "}
-              <strong>{formatarDataBR(dataSugerida)}</strong> (próximo dia útil)
-            </label>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div className="space-y-2">
+              <p className="font-medium">
+                Este vencimento cai em um fim de semana ({nomeDiaSemana(deISO(vencimento))}).
+              </p>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={agendarDiaUtil}
+                  onChange={(e) => setAgendarDiaUtil(e.target.checked)}
+                  className="h-4 w-4 rounded border-amber-400 text-[#1B2B44] focus:ring-[#1B2B44]"
+                />
+                <span>
+                  Agendar pagamento no próximo dia útil (
+                  <strong>{formatarDataBR(dataSugerida)}</strong>)
+                </span>
+              </label>
+            </div>
           </div>
         </div>
       )}
-
-      <UploadArquivo
-        rotulo="Arquivo do boleto (opcional)"
-        arquivo={arquivo}
-        onChange={setArquivo}
-      />
 
       <label className="block">
         <span className="mb-1 block text-sm font-medium text-slate-700">
           Observações
         </span>
         <textarea
+          rows={2}
           value={observacoes}
           onChange={(e) => setObservacoes(e.target.value)}
-          rows={3}
+          placeholder="Anotações internas opcionais"
           className={inputClasse}
         />
       </label>
+
+      <div>
+        <span className="mb-1.5 block text-sm font-medium text-slate-700">
+          Arquivo do boleto (PDF ou imagem)
+        </span>
+        <UploadArquivo arquivo={arquivo} onChange={setArquivo} />
+      </div>
 
       {erro && (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
           {erro}
         </p>
       )}
+
       {sucesso && (
-        <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+        <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
           <CheckCircle2 className="h-4 w-4" />
           {sucesso}
         </p>
       )}
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+        <button
+          type="button"
+          disabled={salvando}
+          onClick={() => router.push("/")}
+          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+        >
+          Cancelar
+        </button>
+
+        <button
+          type="button"
+          disabled={salvando}
+          onClick={() => void salvar(true)}
+          className="rounded-lg border border-[#1B2B44] bg-white px-4 py-2 text-sm font-medium text-[#1B2B44] hover:bg-slate-50 disabled:opacity-60"
+        >
+          Salvar e lançar outro
+        </button>
+
         <button
           type="submit"
           disabled={salvando}
-          className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:opacity-60"
+          className="flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-4 py-2 text-sm font-medium text-white hover:bg-[#131F33] disabled:opacity-60"
         >
           {salvando ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <Save className="h-4 w-4" />
           )}
-          Salvar
-        </button>
-        <button
-          type="button"
-          disabled={salvando}
-          onClick={() => void salvar(true)}
-          className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
-        >
-          Salvar e cadastrar outro
+          Salvar boleto
         </button>
       </div>
     </form>
