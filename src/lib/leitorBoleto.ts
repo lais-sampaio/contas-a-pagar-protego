@@ -49,3 +49,98 @@ export function formatarLinhaDigitavel(digitos: string): string {
   }
   return d;
 }
+export function decodificarBoleto(codigoBruto: string): DadosBoletoLido | null {
+  const apenasDigitos = codigoBruto.replace(/\D/g, "");
+  if (apenasDigitos.length < 44) return null;
+
+  const linha =
+    apenasDigitos.length === 44
+      ? codigoBarrasParaLinhaDigitavel(apenasDigitos)
+      : apenasDigitos.slice(0, 48);
+
+  let valor: number | null = null;
+  let vencimento: string | null = null;
+
+  if (linha.length === 47 && !linha.startsWith("8")) {
+    const fator = Number(linha.slice(33, 37));
+    const centavos = Number(linha.slice(37, 47));
+    if (centavos > 0) valor = Math.round(centavos) / 100;
+
+    if (fator >= 1000) {
+      const base = new Date(Date.UTC(2025, 1, 22, 12, 0, 0));
+      base.setUTCDate(base.getUTCDate() + (fator - 1000));
+      const ano = base.getUTCFullYear();
+      const mes = String(base.getUTCMonth() + 1).padStart(2, "0");
+      const dia = String(base.getUTCDate()).padStart(2, "0");
+      vencimento = `${ano}-${mes}-${dia}`;
+    }
+  } else if (linha.startsWith("8") && linha.length >= 47) {
+    const semDVs =
+      linha.slice(0, 11) +
+      linha.slice(12, 23) +
+      linha.slice(24, 35) +
+      linha.slice(36, 47);
+    if (semDVs[2] === "6" || semDVs[2] === "7") {
+      const centavos = Number(semDVs.slice(4, 15));
+      if (centavos > 0) valor = Math.round(centavos) / 100;
+    }
+  }
+
+  return {
+    linhaDigitavel: formatarLinhaDigitavel(linha),
+    valor,
+    vencimento,
+  };
+}
+
+export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
+  const regexBancario =
+    /\d{5}[\.\s]?\d{5}[\s]+\d{5}[\.\s]?\d{6}[\s]+\d{5}[\.\s]?\d{6}[\s]+\d[\s]+\d{14}/;
+  const regexArrecadacao =
+    /8\d{10}[\s-]?\d[\s]+\d{11}[\s-]?\d[\s]+\d{11}[\s-]?\d[\s]+\d{11}[\s-]?\d/;
+
+  const matchBancario = texto.match(regexBancario);
+  if (matchBancario) return decodificarBoleto(matchBancario[0]);
+
+  const matchArrecadacao = texto.match(regexArrecadacao);
+  if (matchArrecadacao) return decodificarBoleto(matchArrecadacao[0]);
+
+  const sequencia = texto.replace(/[^\d\s]/g, "").match(/(?:\d\s*){47,48}/);
+  if (sequencia) return decodificarBoleto(sequencia[0]);
+
+  return null;
+}
+
+export async function extrairDadosDePDF(file: File): Promise<DadosBoletoLido | null> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const resp = await fetch("/api/ler-boleto", {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!resp.ok) return null;
+  const json = await resp.json();
+  return json.dados ?? null;
+}
+
+export async function extrairDadosDeImagem(file: File): Promise<DadosBoletoLido | null> {
+  try {
+    const { Html5Qrcode } = await import("html5-qrcode");
+    const divTemp = document.createElement("div");
+    divTemp.id = "leitor-temp-" + Date.now();
+    divTemp.style.display = "none";
+    document.body.appendChild(divTemp);
+    try {
+      const leitor = new Html5Qrcode(divTemp.id, false);
+      const resultado = await leitor.scanFile(file, false);
+      return decodificarBoleto(resultado);
+    } finally {
+      divTemp.remove();
+    }
+  } catch {
+    return null;
+  }
+}
+
