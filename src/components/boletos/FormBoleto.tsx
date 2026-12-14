@@ -1,40 +1,105 @@
-{
-  "name": "contas-a-pagar",
-  "version": "1.0.0",
-  "private": true,
-  "engines": {
-    "node": ">=20.0.0"
-  },
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start"
-  },
-  "dependencies": {
-    "@supabase/ssr": "^0.6.1",
-    "@supabase/supabase-js": "^2.49.0",
-    "clsx": "^2.1.1",
-    "date-fns": "^4.1.0",
-    "html5-qrcode": "^2.3.8",
-    "jspdf": "^2.5.2",
-    "lucide-react": "^0.468.0",
-    "next": "^15.1.0",
-    "pdf-parse": "^1.1.1",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "tailwind-merge": "^2.6.0",
-    "tesseract.js": "^5.1.1"
-  },
-  "devDependencies": {
-    "@types/node": "^20.17.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "autoprefixer": "^10.4.20",
-    "postcss": "^8.4.49",
-    "tailwindcss": "^3.4.17",
-    "typescript": "^5.7.0"
-  }
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { getDay } from "date-fns";
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  Loader2,
+  Save,
+  Sparkles,
+} from "lucide-react";
+import { criarBoleto } from "@/lib/actions/boletos";
+import { deISO, ehFimDeSemana, proximoDiaUtil } from "@/lib/datas";
+import { formatarDataBR, nomeDiaSemana, parseMoeda } from "@/lib/formatadores";
+import {
+  decodificarBoleto,
+  extrairDadosDeImagem,
+  extrairDadosDePDF,
+  type DadosBoletoLido,
+} from "@/lib/leitorBoleto";
+import { enviarArquivo, removerArquivoEnviado } from "@/lib/storage";
+import UploadArquivo from "@/components/boletos/UploadArquivo";
+import ScannerDocumentoModal from "@/components/boletos/ScannerDocumentoModal";
+
+const inputClasse =
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#1B2B44] focus:ring-2 focus:ring-slate-200";
+
+function formatarValorInput(valor: number): string {
+  return valor.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
+
+export default function FormBoleto({
+  vencimentoInicial = "",
+}: {
+  vencimentoInicial?: string;
+}) {
+  const router = useRouter();
+
+  const [descricao, setDescricao] = useState("");
+  const [fornecedor, setFornecedor] = useState("");
+  const [valor, setValor] = useState("");
+  const [vencimento, setVencimento] = useState(vencimentoInicial);
+
+  const [codigo, setCodigo] = useState("");
+  const [observacoes, setObservacoes] = useState("");
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [agendarDiaUtil, setAgendarDiaUtil] = useState(false);
+
+  const [scannerAberto, setScannerAberto] = useState(false);
+  const [lendoArquivo, setLendoArquivo] = useState(false);
+  const [avisoLeitura, setAvisoLeitura] = useState<string | null>(null);
+
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [sucesso, setSucesso] = useState<string | null>(null);
+
+  const fimDeSemana = vencimento ? ehFimDeSemana(vencimento) : false;
+  const dataSugerida = fimDeSemana ? proximoDiaUtil(vencimento) : null;
+
+  function aplicarDadosLidos(dados: DadosBoletoLido, origem: string) {
+    setCodigo(dados.linhaDigitavel);
+    if (dados.valor !== null) setValor(formatarValorInput(dados.valor));
+    if (dados.vencimento) {
+      setVencimento(dados.vencimento);
+      setAgendarDiaUtil(false);
+    }
+    setAvisoLeitura(
+      `Dados extraídos automaticamente de ${origem}! Confira antes de salvar.`
+    );
+  }
+
+  async function aoEscolherArquivo(novoArquivo: File | null, veioDoScanner = false) {
+    setArquivo(novoArquivo);
+    setAvisoLeitura(null);
+    if (!novoArquivo) return;
+
+    setLendoArquivo(true);
+    try {
+      if (novoArquivo.type === "application/pdf") {
+        const dados = await extrairDadosDePDF(novoArquivo);
+        if (dados) {
+          aplicarDadosLidos(dados, veioDoScanner ? "documento escaneado" : "PDF");
+        } else if (veioDoScanner) {
+          setAvisoLeitura(
+            "PDF escaneado e anexado com sucesso! Confira e preencha valor e vencimento."
+          );
+        }
+      } else if (novoArquivo.type.startsWith("image/")) {
+        const dados = await extrairDadosDeImagem(novoArquivo);
+        if (dados) aplicarDadosLidos(dados, "foto");
+      }
+    } catch {
+      // Segue normalmente
+    } finally {
+      setLendoArquivo(false);
+    }
+  }
   function aoDigitarCodigo(novoCodigo: string) {
     setCodigo(novoCodigo);
     const dig = novoCodigo.replace(/\D/g, "");
@@ -292,3 +357,5 @@
     </>
   );
 }
+
+
