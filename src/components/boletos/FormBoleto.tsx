@@ -223,7 +223,11 @@ export default function FormBoleto({
         <span className="mb-1.5 block text-sm font-medium text-slate-700">
           Arquivo do boleto (PDF ou imagem)
         </span>
-        <UploadArquivo arquivo={arquivo} onChange={setArquivo} />
+        <UploadArquivo
+          rotulo="Selecionar PDF ou imagem do boleto"
+          arquivo={arquivo}
+          onChange={setArquivo}
+        />
       </div>
 
       {erro && (
