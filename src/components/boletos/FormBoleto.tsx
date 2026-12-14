@@ -74,22 +74,28 @@ export default function FormBoleto({
     );
   }
 
-  async function aoEscolherArquivo(novoArquivo: File | null, veioDoScanner = false) {
+  async function aoEscolherArquivo(
+    novoArquivo: File | null,
+    imagemParaLeitura?: File
+  ) {
     setArquivo(novoArquivo);
     setAvisoLeitura(null);
     if (!novoArquivo) return;
 
     setLendoArquivo(true);
     try {
-      if (novoArquivo.type === "application/pdf") {
-        const dados = await extrairDadosDePDF(novoArquivo);
+      if (imagemParaLeitura) {
+        const dados = await extrairDadosDeImagem(imagemParaLeitura);
         if (dados) {
-          aplicarDadosLidos(dados, veioDoScanner ? "documento escaneado" : "PDF");
-        } else if (veioDoScanner) {
+          aplicarDadosLidos(dados, "documento escaneado");
+        } else {
           setAvisoLeitura(
-            "PDF escaneado e anexado com sucesso! Confira e preencha valor e vencimento."
+            "PDF colorido gerado e anexado! Caso a foto tenha ficado longe, preencha valor e vencimento."
           );
         }
+      } else if (novoArquivo.type === "application/pdf") {
+        const dados = await extrairDadosDePDF(novoArquivo);
+        if (dados) aplicarDadosLidos(dados, "PDF");
       } else if (novoArquivo.type.startsWith("image/")) {
         const dados = await extrairDadosDeImagem(novoArquivo);
         if (dados) aplicarDadosLidos(dados, "foto");
@@ -201,7 +207,7 @@ export default function FormBoleto({
           <UploadArquivo
             rotulo="Clique ou arraste um PDF / imagem já pronta"
             arquivo={arquivo}
-            onChange={(file) => void aoEscolherArquivo(file, false)}
+            onChange={(file) => void aoEscolherArquivo(file)}
           />
         </div>
 
@@ -352,10 +358,10 @@ export default function FormBoleto({
       <ScannerDocumentoModal
         aberto={scannerAberto}
         onFechar={() => setScannerAberto(false)}
-        onConcluir={(pdfFile) => void aoEscolherArquivo(pdfFile, true)}
+        onConcluir={(pdfFile, imgRecortada) =>
+          void aoEscolherArquivo(pdfFile, imgRecortada)
+        }
       />
     </>
   );
 }
-
-
