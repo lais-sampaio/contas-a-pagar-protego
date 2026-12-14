@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { LogOut, Plus, Wallet } from "lucide-react";
+import { LogOut, Plus } from "lucide-react";
 import { sair } from "@/app/login/actions";
 import BannerResumoDiario from "@/components/resumo/BannerResumoDiario";
 
@@ -9,10 +9,12 @@ export default function LayoutApp({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
-          <Link href="/" className="flex items-center gap-2">
-            <div className="rounded-lg bg-[#1B2B44] p-1.5 text-white">
-              <Wallet className="h-5 w-5" />
-            </div>
+          <Link href="/" className="flex items-center gap-2.5">
+            <img
+              src="/logo.jpeg"
+              alt="Protego Blindagens"
+              className="h-9 w-9 rounded-lg object-cover"
+            />
             <span className="font-semibold text-slate-900">PAGAMENTOS PROTEGO</span>
           </Link>
 
