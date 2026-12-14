@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { getDay } from "date-fns";
 import { AlertTriangle, CheckCircle2, Loader2, Save } from "lucide-react";
 import { criarBoleto } from "@/lib/actions/boletos";
 import { deISO, ehFimDeSemana, proximoDiaUtil } from "@/lib/datas";
@@ -186,7 +187,7 @@ export default function FormBoleto({
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
             <div className="space-y-2">
               <p className="font-medium">
-                Este vencimento cai em um fim de semana ({nomeDiaSemana(deISO(vencimento))}).
+                Este vencimento cai em um fim de semana ({nomeDiaSemana(getDay(deISO(vencimento)))}).
               </p>
               <label className="flex cursor-pointer items-center gap-2">
                 <input
