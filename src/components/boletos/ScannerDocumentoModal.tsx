@@ -172,9 +172,10 @@ export default function ScannerDocumentoModal({
           const di = (y * destW + x) * 4;
           const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
-          let pb = (lum - 128) * 1.7 + 150;
-          if (pb > 210) pb = 255;
-          if (pb < 40) pb = 0;
+          // Camada de leitura OCR
+          let pb = (lum - 128) * 1.65 + 145;
+          if (pb > 215) pb = 255;
+          if (pb < 45) pb = 0;
           pb = Math.min(255, Math.max(0, Math.round(pb)));
           o[di] = pb;
           o[di + 1] = pb;
@@ -187,19 +188,20 @@ export default function ScannerDocumentoModal({
             d[di + 2] = pb;
             d[di + 3] = 255;
           } else {
+            // Equilíbrio natural: limpa apenas o fundo claro sem lavar letras finas
             const maxC = Math.max(r, g, b);
             const minC = Math.min(r, g, b);
             const saturacao = maxC === 0 ? 0 : (maxC - minC) / maxC;
 
-            if (lum > 148 && saturacao < 0.24) {
+            if (lum > 186 && saturacao < 0.18) {
               d[di] = 255;
               d[di + 1] = 255;
               d[di + 2] = 255;
             } else {
-              const fator = 1.28;
-              d[di] = Math.min(255, Math.max(0, Math.round((r - 128) * fator + 132)));
-              d[di + 1] = Math.min(255, Math.max(0, Math.round((g - 128) * fator + 132)));
-              d[di + 2] = Math.min(255, Math.max(0, Math.round((b - 128) * fator + 132)));
+              const fator = 1.18;
+              d[di] = Math.min(255, Math.max(0, Math.round((r - 128) * fator + 118)));
+              d[di + 1] = Math.min(255, Math.max(0, Math.round((g - 128) * fator + 118)));
+              d[di + 2] = Math.min(255, Math.max(0, Math.round((b - 128) * fator + 118)));
             }
             d[di + 3] = 255;
           }
@@ -412,6 +414,3 @@ export default function ScannerDocumentoModal({
     </div>
   );
 }
-
-
-
