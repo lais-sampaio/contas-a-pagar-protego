@@ -1,4 +1,5 @@
 import { PDFDocument } from "pdf-lib";
+import { BUCKET } from "@/lib/constantes";
 import { createClient } from "@/lib/supabase/client";
 import type { Boleto } from "@/types/boleto";
 
@@ -20,7 +21,7 @@ export async function baixarTodosPdfsDoDia(
     if (!caminho) continue;
 
     const { data, error } = await supabase.storage
-      .from("boletos")
+      .from(BUCKET)
       .download(caminho);
 
     if (error || !data) continue;
