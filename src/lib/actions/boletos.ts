@@ -5,6 +5,7 @@ import { isValid, parseISO } from "date-fns";
 import { createClient } from "@/lib/supabase/server";
 import { BUCKET } from "@/lib/constantes";
 import { proximoDiaUtil } from "@/lib/datas";
+import type { FormaPagamento } from "@/types/boleto";
 
 export type ResultadoAcao =
   | { ok: true; id?: string; data?: string }
@@ -19,10 +20,11 @@ export interface DadosNovoBoleto {
   descricao: string;
   fornecedor?: string;
   valor: number;
+  forma_pagamento?: FormaPagamento;
   codigo_barras?: string;
   observacoes?: string;
-  data_vencimento: string; // YYYY-MM-DD
-  data_pagamento_prevista?: string; // opcional: já agenda em outra data
+  data_vencimento: string;
+  data_pagamento_prevista?: string;
   boleto?: ArquivoRef | null;
 }
 
@@ -63,7 +65,6 @@ async function removerDoStorage(
   }
 }
 
-/** Atualiza campos de um boleto do usuário logado (RLS garante o dono). */
 async function atualizar(
   id: string,
   campos: Record<string, unknown>
@@ -86,9 +87,6 @@ async function atualizar(
   return { ok: true, id };
 }
 
-// ---------------------------------------------------------------------
-// CRIAR
-// ---------------------------------------------------------------------
 export async function criarBoleto(
   dados: DadosNovoBoleto
 ): Promise<ResultadoAcao> {
@@ -115,6 +113,12 @@ export async function criarBoleto(
     return { ok: false, erro: "Arquivo inválido." };
   }
 
+  const formasValidas: FormaPagamento[] = ["boleto", "pix", "cartao", "dinheiro"];
+  const forma: FormaPagamento =
+    dados.forma_pagamento && formasValidas.includes(dados.forma_pagamento)
+      ? dados.forma_pagamento
+      : "boleto";
+
   const { data, error } = await supabase
     .from("boletos")
     .insert({
@@ -122,10 +126,10 @@ export async function criarBoleto(
       descricao,
       fornecedor: dados.fornecedor?.trim() || null,
       valor: Math.round(dados.valor * 100) / 100,
+      forma_pagamento: forma,
       codigo_barras: dados.codigo_barras?.trim() || null,
       observacoes: dados.observacoes?.trim() || null,
       data_vencimento: dados.data_vencimento,
-      // null => o trigger do banco usa a própria data de vencimento
       data_pagamento_prevista: dados.data_pagamento_prevista || null,
       boleto_path: dados.boleto?.path ?? null,
       boleto_nome: dados.boleto?.nome ?? null,
@@ -138,10 +142,6 @@ export async function criarBoleto(
   atualizarTela();
   return { ok: true, id: data.id as string };
 }
-
-// ---------------------------------------------------------------------
-// PAGAR / DESFAZER PAGAMENTO
-// ---------------------------------------------------------------------
 export async function marcarComoPago(
   id: string,
   dataPagamentoReal: string,
@@ -188,9 +188,6 @@ export async function desfazerPagamento(id: string): Promise<ResultadoAcao> {
   return atualizar(id, { status: "pendente", data_pagamento_real: null });
 }
 
-// ---------------------------------------------------------------------
-// TRANSFERIR DATA (nunca altera data_vencimento)
-// ---------------------------------------------------------------------
 export async function transferirData(
   id: string,
   novaData: string
@@ -204,7 +201,6 @@ export async function transferirData(
   return resultado.ok ? { ok: true, id, data: novaData } : resultado;
 }
 
-/** 1 clique: joga para o próximo dia útil (sábado/domingo -> segunda). */
 export async function transferirParaDiaUtil(
   id: string
 ): Promise<ResultadoAcao> {
@@ -224,9 +220,28 @@ export async function transferirParaDiaUtil(
   return transferirData(id, novaData);
 }
 
-// ---------------------------------------------------------------------
-// ANEXAR / SUBSTITUIR ARQUIVO
-// ---------------------------------------------------------------------
+export async function transferirDiaParaDiaUtil(
+  dia: string
+): Promise<ResultadoAcao> {
+  if (!dataValida(dia)) {
+    return { ok: false, erro: "Data inválida." };
+  }
+  const { supabase, user } = await usuarioAtual();
+  if (!user) return SESSAO_EXPIRADA;
+
+  const novaData = proximoDiaUtil(dia);
+  const { error } = await supabase
+    .from("boletos")
+    .update({ data_pagamento_prevista: novaData })
+    .eq("data_pagamento_prevista", dia)
+    .eq("status", "pendente");
+
+  if (error) return { ok: false, erro: error.message };
+
+  atualizarTela();
+  return { ok: true, data: novaData };
+}
+
 export async function anexarArquivo(
   id: string,
   tipo: "boleto" | "comprovante",
@@ -260,9 +275,6 @@ export async function anexarArquivo(
   return resultado;
 }
 
-// ---------------------------------------------------------------------
-// EXCLUIR (apaga também os arquivos do Storage)
-// ---------------------------------------------------------------------
 export async function excluirBoleto(id: string): Promise<ResultadoAcao> {
   const { supabase, user } = await usuarioAtual();
   if (!user) return SESSAO_EXPIRADA;
@@ -273,46 +285,16 @@ export async function excluirBoleto(id: string): Promise<ResultadoAcao> {
     .eq("id", id)
     .maybeSingle();
 
-  if (!boleto) return { ok: false, erro: "Boleto não encontrado." };
-
   const { error } = await supabase.from("boletos").delete().eq("id", id);
   if (error) return { ok: false, erro: error.message };
 
-  await removerDoStorage(supabase, [
-    boleto.boleto_path as string | null,
-    boleto.comprovante_path as string | null,
-  ]);
+  if (boleto) {
+    await removerDoStorage(supabase, [
+      boleto.boleto_path as string | null,
+      boleto.comprovante_path as string | null,
+    ]);
+  }
 
   atualizarTela();
   return { ok: true, id };
-}
-// ---------------------------------------------------------------------
-// TRANSFERIR O DIA INTEIRO (todos os pendentes de uma data)
-// ---------------------------------------------------------------------
-export async function transferirDiaParaDiaUtil(
-  dataOrigem: string
-): Promise<ResultadoAcao> {
-  if (!dataValida(dataOrigem)) {
-    return { ok: false, erro: "Data inválida." };
-  }
-
-  const { supabase, user } = await usuarioAtual();
-  if (!user) return SESSAO_EXPIRADA;
-
-  const novaData = proximoDiaUtil(dataOrigem);
-
-  const { data, error } = await supabase
-    .from("boletos")
-    .update({ data_pagamento_prevista: novaData })
-    .eq("data_pagamento_prevista", dataOrigem)
-    .eq("status", "pendente")
-    .select("id");
-
-  if (error) return { ok: false, erro: error.message };
-  if (!data || data.length === 0) {
-    return { ok: false, erro: "Nenhum boleto pendente neste dia." };
-  }
-
-  atualizarTela();
-  return { ok: true, data: novaData };
 }
