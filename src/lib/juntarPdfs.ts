@@ -5,11 +5,20 @@ import type { Boleto } from "@/types/boleto";
 
 export async function baixarTodosPdfsDoDia(
   boletos: Boleto[],
-  nomeArquivo: string
+  nomeArquivo: string,
+  tipo: "boleto" | "comprovante" = "boleto"
 ): Promise<{ ok: true; quantidade: number } | { ok: false; erro: string }> {
-  const comAnexo = boletos.filter((b) => Boolean(b.boleto_path));
+  const comAnexo = boletos.filter((b) =>
+    Boolean(tipo === "boleto" ? b.boleto_path : b.comprovante_path)
+  );
   if (comAnexo.length === 0) {
-    return { ok: false, erro: "Nenhum boleto deste dia possui arquivo anexado." };
+    return {
+      ok: false,
+      erro:
+        tipo === "boleto"
+          ? "Nenhum lançamento deste dia possui PDF ou nota anexada."
+          : "Nenhum lançamento deste dia possui comprovante anexado.",
+    };
   }
 
   const supabase = createClient();
@@ -17,7 +26,8 @@ export async function baixarTodosPdfsDoDia(
   let adicionados = 0;
 
   for (const boleto of comAnexo) {
-    const caminho = boleto.boleto_path;
+    const caminho =
+      tipo === "boleto" ? boleto.boleto_path : boleto.comprovante_path;
     if (!caminho) continue;
 
     const { data, error } = await supabase.storage
