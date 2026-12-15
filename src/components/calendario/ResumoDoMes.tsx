@@ -1,5 +1,12 @@
-import { CheckCircle2, Clock, Receipt } from "lucide-react";
-import { formatarMoeda, pluralBoletos } from "@/lib/formatadores";
+"use client";
+
+import { CheckCircle2, Clock, Printer, Receipt } from "lucide-react";
+import {
+  formatarDataBR,
+  formatarMoeda,
+  nomeMes,
+  pluralBoletos,
+} from "@/lib/formatadores";
 import { mesParam } from "@/lib/datas";
 import type { Boleto } from "@/types/boleto";
 
@@ -9,19 +16,118 @@ interface Props {
   mes?: number; // sem mês = ano inteiro
 }
 
+const ROTULO_FORMA: Record<string, string> = {
+  boleto: "Boleto",
+  pix: "Pix",
+  cartao: "Cartão",
+  dinheiro: "Dinheiro",
+};
+
+function escaparHtml(texto: string): string {
+  return texto
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 export default function ResumoDoMes({ boletos, ano, mes }: Props) {
   const prefixo = mes === undefined ? String(ano) : mesParam(ano, mes);
   const periodo = mes === undefined ? "ano" : "mês";
+  const tituloPeriodo =
+    mes === undefined ? `Ano de ${ano}` : `${nomeMes(mes)} de ${ano}`;
 
-  const doPeriodo = boletos.filter((b) =>
-    b.data_pagamento_prevista.startsWith(prefixo)
-  );
+  const doPeriodo = boletos
+    .filter((b) => b.data_pagamento_prevista.startsWith(prefixo))
+    .sort((a, b) =>
+      a.data_pagamento_prevista.localeCompare(b.data_pagamento_prevista)
+    );
 
   const soma = (lista: Boleto[]) =>
     Math.round(lista.reduce((acc, b) => acc + b.valor, 0) * 100) / 100;
 
   const pendentes = doPeriodo.filter((b) => b.status === "pendente");
   const pagos = doPeriodo.filter((b) => b.status === "pago");
+  function imprimirRelatorio() {
+    const janela = window.open("", "_blank", "width=960,height=720");
+    if (!janela) return;
+
+    const linhas = doPeriodo
+      .map((b) => {
+        const extra = b as Boleto & { forma_pagamento?: string | null };
+        const forma =
+          ROTULO_FORMA[(extra.forma_pagamento ?? "boleto").toLowerCase()] ??
+          "Boleto";
+        const status = b.status === "pago" ? "Pago" : "A pagar";
+        return `
+          <tr>
+            <td>${escaparHtml(formatarDataBR(b.data_pagamento_prevista))}</td>
+            <td>${escaparHtml(b.descricao)}</td>
+            <td>${escaparHtml(b.fornecedor || "-")}</td>
+            <td>${escaparHtml(forma)}</td>
+            <td>${escaparHtml(status)}</td>
+            <td style="text-align:right;white-space:nowrap;">${escaparHtml(formatarMoeda(b.valor))}</td>
+          </tr>`;
+      })
+      .join("");
+
+    const corpoTabela =
+      linhas ||
+      `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:18px;">Nenhum lançamento neste período.</td></tr>`;
+
+    janela.document.write(`<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Relatório - ${escaparHtml(tituloPeriodo)} | Pagamentos Protego</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #0f172a; margin: 24px; font-size: 12px; }
+    .topo { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #1B2B44; padding-bottom: 10px; margin-bottom: 16px; }
+    .topo h1 { margin: 0; font-size: 18px; color: #1B2B44; }
+    .topo p { margin: 2px 0 0; color: #475569; }
+    .resumo { display: flex; gap: 12px; margin-bottom: 16px; }
+    .card { flex: 1; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; }
+    .card small { color: #64748b; display: block; }
+    .card strong { font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background: #1B2B44; color: #fff; text-align: left; padding: 7px 8px; font-size: 11px; }
+    td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; }
+    tr:nth-child(even) td { background: #f8fafc; }
+    @media print { body { margin: 10mm; } }
+  </style>
+</head>
+<body>
+  <div class="topo">
+    <div>
+      <h1>PAGAMENTOS PROTEGO</h1>
+      <p>Relatório de pagamentos — ${escaparHtml(tituloPeriodo)}</p>
+    </div>
+    <p>${escaparHtml(pluralBoletos(doPeriodo.length))}</p>
+  </div>
+  <div class="resumo">
+    <div class="card"><small>Total do ${periodo}</small><strong>${escaparHtml(formatarMoeda(soma(doPeriodo)))}</strong></div>
+    <div class="card"><small>A pagar</small><strong>${escaparHtml(formatarMoeda(soma(pendentes)))}</strong></div>
+    <div class="card"><small>Pago</small><strong>${escaparHtml(formatarMoeda(soma(pagos)))}</strong></div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Data pagto.</th>
+        <th>Descrição</th>
+        <th>Fornecedor</th>
+        <th>Forma</th>
+        <th>Status</th>
+        <th style="text-align:right;">Valor</th>
+      </tr>
+    </thead>
+    <tbody>${corpoTabela}</tbody>
+  </table>
+</body>
+</html>`);
+    janela.document.close();
+    janela.focus();
+    setTimeout(() => janela.print(), 250);
+  }
 
   const cartoes = [
     {
@@ -48,24 +154,37 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
   ];
 
   return (
-    <div className="grid gap-3 sm:grid-cols-3">
-      {cartoes.map(({ titulo, valor, detalhe, Icone, cor }) => (
-        <div
-          key={titulo}
-          className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4"
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-3">
+        {cartoes.map(({ titulo, valor, detalhe, Icone, cor }) => (
+          <div
+            key={titulo}
+            className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4"
+          >
+            <div className={`rounded-lg p-2 ${cor}`}>
+              <Icone className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-500">{titulo}</p>
+              <p className="text-lg font-semibold text-slate-900">
+                {formatarMoeda(valor)}
+              </p>
+              <p className="text-xs text-slate-500">{detalhe}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={imprimirRelatorio}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1B2B44] hover:bg-slate-50"
         >
-          <div className={`rounded-lg p-2 ${cor}`}>
-            <Icone className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-slate-500">{titulo}</p>
-            <p className="text-lg font-semibold text-slate-900">
-              {formatarMoeda(valor)}
-            </p>
-            <p className="text-xs text-slate-500">{detalhe}</p>
-          </div>
-        </div>
-      ))}
+          <Printer className="h-4 w-4" />
+          Imprimir relatório do {periodo}
+        </button>
+      </div>
     </div>
   );
 }
