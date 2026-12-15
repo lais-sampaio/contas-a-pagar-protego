@@ -81,7 +81,7 @@ export function decodificarBoleto(codigoBruto: string): DadosBoletoLido | null {
       linha.slice(12, 23) +
       linha.slice(24, 35) +
       linha.slice(36, 47);
-    if (semDVs[2] === "6" || semDVs[2] === "7") {
+    if (["6", "7", "8", "9"].includes(semDVs[2])) {
       const centavos = Number(semDVs.slice(4, 15));
       if (centavos > 0) valor = Math.round(centavos) / 100;
     }
@@ -103,6 +103,49 @@ function normalizarOCR(texto: string): string {
     .replace(/[Bb]/g, "8");
 }
 
+function dataBRParaISO(dataBR: string): string | null {
+  const m = dataBR.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!m) return null;
+  const dia = Number(m[1]);
+  const mes = Number(m[2]);
+  const ano = Number(m[3]);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31 || ano < 2000) return null;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+function extrairVencimentoDoTexto(texto: string): string | null {
+  const padroes = [
+    /pagar\s+(?:este\s+documento\s+)?at[eé]\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i,
+    /data\s+de\s+vencimento[\s\S]{0,80}?(\d{2}\/\d{2}\/\d{4})/i,
+    /vencimento[\s\S]{0,40}?(\d{2}\/\d{2}\/\d{4})/i,
+  ];
+  for (const regex of padroes) {
+    const m = texto.match(regex);
+    if (m) {
+      const iso = dataBRParaISO(m[1]);
+      if (iso) return iso;
+    }
+  }
+  return null;
+}
+
+function extrairValorDoTexto(texto: string): number | null {
+  const padroes = [
+    /valor\s+total\s+do\s+documento[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s+cobrado[\s\S]{0,30}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s+do\s+documento[\s\S]{0,30}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s*:\s*(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+  ];
+  for (const regex of padroes) {
+    const m = texto.match(regex);
+    if (m) {
+      const num = Number(m[1].replace(/\./g, "").replace(",", "."));
+      if (Number.isFinite(num) && num > 0) return Math.round(num * 100) / 100;
+    }
+  }
+  return null;
+}
+
 export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   const limpo = normalizarOCR(texto);
 
@@ -111,23 +154,38 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   const regexArrecadacao =
     /8\d{10}[\s-]?\d[\s]+\d{11}[\s-]?\d[\s]+\d{11}[\s-]?\d[\s]+\d{11}[\s-]?\d/;
 
+  let achado: DadosBoletoLido | null = null;
+
   const matchBancario = limpo.match(regexBancario);
-  if (matchBancario) return decodificarBoleto(matchBancario[0]);
+  if (matchBancario) achado = decodificarBoleto(matchBancario[0]);
 
-  const matchArrecadacao = limpo.match(regexArrecadacao);
-  if (matchArrecadacao) return decodificarBoleto(matchArrecadacao[0]);
+  if (!achado) {
+    const matchArrecadacao = limpo.match(regexArrecadacao);
+    if (matchArrecadacao) achado = decodificarBoleto(matchArrecadacao[0]);
+  }
 
-  for (const linha of limpo.split(/\r?\n/)) {
-    const digitosLinha = linha.replace(/\D/g, "");
-    if (digitosLinha.length === 47 || digitosLinha.length === 48) {
-      return decodificarBoleto(digitosLinha);
+  if (!achado) {
+    for (const linha of limpo.split(/\r?\n/)) {
+      const digitosLinha = linha.replace(/\D/g, "");
+      if (digitosLinha.length === 47 || digitosLinha.length === 48) {
+        achado = decodificarBoleto(digitosLinha);
+        if (achado) break;
+      }
     }
   }
 
-  const sequencia = limpo.replace(/[^\d\s]/g, "").match(/(?:\d\s*){47,48}/);
-  if (sequencia) return decodificarBoleto(sequencia[0]);
+  if (!achado) {
+    const sequencia = limpo.replace(/[^\d\s]/g, "").match(/(?:\d\s*){47,48}/);
+    if (sequencia) achado = decodificarBoleto(sequencia[0]);
+  }
 
-  return null;
+  if (!achado) return null;
+
+  return {
+    linhaDigitavel: achado.linhaDigitavel,
+    valor: achado.valor ?? extrairValorDoTexto(texto),
+    vencimento: achado.vencimento ?? extrairVencimentoDoTexto(texto),
+  };
 }
 
 export async function extrairDadosDePDF(file: File): Promise<DadosBoletoLido | null> {
