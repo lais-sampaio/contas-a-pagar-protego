@@ -298,3 +298,44 @@ export async function excluirBoleto(id: string): Promise<ResultadoAcao> {
   atualizarTela();
   return { ok: true, id };
 }
+export interface DadosEdicaoBoleto {
+  descricao: string;
+  fornecedor?: string;
+  valor: number;
+  forma_pagamento?: FormaPagamento;
+  codigo_barras?: string;
+  observacoes?: string;
+}
+
+export async function editarBoleto(
+  id: string,
+  dados: DadosEdicaoBoleto
+): Promise<ResultadoAcao> {
+  const descricao = dados.descricao?.trim();
+  if (!descricao) {
+    return { ok: false, erro: "Informe a descrição do boleto." };
+  }
+  if (!Number.isFinite(dados.valor) || dados.valor < 0) {
+    return { ok: false, erro: "Informe um valor válido." };
+  }
+
+  const formasValidas: FormaPagamento[] = [
+    "boleto",
+    "pix",
+    "cartao",
+    "dinheiro",
+  ];
+  const forma: FormaPagamento =
+    dados.forma_pagamento && formasValidas.includes(dados.forma_pagamento)
+      ? dados.forma_pagamento
+      : "boleto";
+
+  return atualizar(id, {
+    descricao,
+    fornecedor: dados.fornecedor?.trim() || null,
+    valor: Math.round(dados.valor * 100) / 100,
+    forma_pagamento: forma,
+    codigo_barras: dados.codigo_barras?.trim() || null,
+    observacoes: dados.observacoes?.trim() || null,
+  });
+}
