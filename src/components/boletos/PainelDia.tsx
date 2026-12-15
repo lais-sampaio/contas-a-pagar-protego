@@ -8,6 +8,7 @@ import {
   AlertCircle,
   AlertTriangle,
   CalendarClock,
+  Download,
   Loader2,
   Plus,
   X,
@@ -20,12 +21,13 @@ import {
   nomeDiaSemana,
   pluralBoletos,
 } from "@/lib/formatadores";
+import { baixarTodosPdfsDoDia } from "@/lib/juntarPdfs";
 import type { Boleto } from "@/types/boleto";
 import CardBoleto from "@/components/boletos/CardBoleto";
 
 interface Props {
-  dia: string; // YYYY-MM-DD
-  boletos: Boleto[]; // já filtrados para o dia
+  dia: string;
+  boletos: Boleto[];
   hoje: string;
   fecharHref: string;
 }
@@ -33,6 +35,7 @@ interface Props {
 export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
   const router = useRouter();
   const [ocupado, setOcupado] = useState(false);
+  const [baixandoTodos, setBaixandoTodos] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   function fechar() {
@@ -42,7 +45,6 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
   useEffect(() => {
     function aoPressionar(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
-      // se há um modal aberto, o Esc fecha só o modal
       if (document.querySelector("[data-modal]")) return;
       router.push(fecharHref, { scroll: false });
     }
@@ -63,6 +65,7 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
   });
 
   const pendentes = boletos.filter((b) => b.status === "pendente");
+  const qtdComArquivo = boletos.filter((b) => Boolean(b.boleto_path)).length;
   const soma = (lista: Boleto[]) =>
     Math.round(lista.reduce((acc, b) => acc + b.valor, 0) * 100) / 100;
 
@@ -84,6 +87,23 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
     }
   }
 
+  async function baixarTodos() {
+    setErro(null);
+    setBaixandoTodos(true);
+    try {
+      const res = await baixarTodosPdfsDoDia(
+        ordenados,
+        `boletos-protego-${dia}.pdf`
+      );
+      if (!res.ok) setErro(res.erro);
+    } catch (e) {
+      setErro(
+        e instanceof Error ? e.message : "Erro ao juntar os PDFs do dia."
+      );
+    } finally {
+      setBaixandoTodos(false);
+    }
+  }
   return (
     <>
       <div
@@ -105,7 +125,7 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
               <p className="flex items-center gap-2 text-sm text-slate-600">
                 {formatarDataBR(dia)}
                 {ehHoje && (
-                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                  <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-[#1B2B44]">
                     Hoje
                   </span>
                 )}
@@ -141,6 +161,22 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
               </p>
             </div>
           </div>
+
+          {qtdComArquivo > 1 && (
+            <button
+              type="button"
+              disabled={baixandoTodos}
+              onClick={() => void baixarTodos()}
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1B2B44] px-3 py-2 text-xs font-medium text-white hover:bg-[#131F33] disabled:opacity-60"
+            >
+              {baixandoTodos ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              Baixar todos os {qtdComArquivo} PDFs juntos
+            </button>
+          )}
         </header>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
@@ -202,7 +238,7 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
         <footer className="border-t border-slate-200 bg-white p-3">
           <Link
             href={`/boletos/novo?vencimento=${dia}`}
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-600 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+            className="flex items-center justify-center gap-1.5 rounded-lg border border-[#1B2B44] px-3 py-2 text-sm font-medium text-[#1B2B44] hover:bg-slate-50"
           >
             <Plus className="h-4 w-4" />
             Adicionar boleto neste dia
