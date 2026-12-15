@@ -1,3 +1,162 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { differenceInCalendarDays } from "date-fns";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRightLeft,
+  CalendarClock,
+  Camera,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  Eye,
+  Loader2,
+  Paperclip,
+  Pencil,
+  Trash2,
+  Undo2,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { TIPOS_PERMITIDOS } from "@/lib/constantes";
+import {
+  anexarArquivo,
+  desfazerPagamento,
+  editarBoleto,
+  excluirBoleto,
+  transferirParaDiaUtil,
+  type ResultadoAcao,
+} from "@/lib/actions/boletos";
+import {
+  deISO,
+  ehFimDeSemana,
+  proximoDiaUtil,
+  situacaoBoleto,
+} from "@/lib/datas";
+import { formatarDataBR, formatarMoeda, parseMoeda } from "@/lib/formatadores";
+import {
+  enviarArquivo,
+  removerArquivoEnviado,
+  type ArquivoEnviado,
+} from "@/lib/storage";
+import type { Boleto, FormaPagamento } from "@/types/boleto";
+import Modal from "@/components/ui/Modal";
+import ModalPagamento from "@/components/boletos/ModalPagamento";
+import ModalTransferir from "@/components/boletos/ModalTransferir";
+import ScannerDocumentoModal from "@/components/boletos/ScannerDocumentoModal";
+
+interface Props {
+  boleto: Boleto;
+  hoje: string;
+}
+
+const ROTULO_FORMA: Record<FormaPagamento, string> = {
+  boleto: "Boleto",
+  pix: "Pix",
+  cartao: "Cartão",
+  dinheiro: "Dinheiro",
+};
+
+const botaoBase =
+  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-60";
+const botaoVerde = `${botaoBase} bg-emerald-600 text-white hover:bg-emerald-700`;
+const botaoAmbar = `${botaoBase} bg-amber-500 text-white hover:bg-amber-600`;
+const botaoContorno = `${botaoBase} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
+const botaoLeve = `${botaoBase} text-slate-600 hover:bg-slate-100`;
+const inputClasse =
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#1B2B44] focus:ring-2 focus:ring-slate-200";
+
+function formatarValorInput(valor: number): string {
+  return valor.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export default function CardBoleto({ boleto, hoje }: Props) {
+  const inputBoleto = useRef<HTMLInputElement>(null);
+  const inputComprovante = useRef<HTMLInputElement>(null);
+
+  const [modalPagamento, setModalPagamento] = useState(false);
+  const [modalTransferir, setModalTransferir] = useState(false);
+  const [modalExcluir, setModalExcluir] = useState(false);
+  const [modalEditar, setModalEditar] = useState(false);
+  const [scannerTipo, setScannerTipo] = useState<
+    "boleto" | "comprovante" | null
+  >(null);
+
+  const [descricaoEdit, setDescricaoEdit] = useState(boleto.descricao);
+  const [fornecedorEdit, setFornecedorEdit] = useState(boleto.fornecedor ?? "");
+  const [valorEdit, setValorEdit] = useState(formatarValorInput(boleto.valor));
+  const [formaEdit, setFormaEdit] = useState<FormaPagamento>(
+    boleto.forma_pagamento ?? "boleto"
+  );
+  const [codigoEdit, setCodigoEdit] = useState(boleto.codigo_barras ?? "");
+  const [obsEdit, setObsEdit] = useState(boleto.observacoes ?? "");
+
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [copiado, setCopiado] = useState(false);
+
+  const situacao = situacaoBoleto(boleto, hoje);
+  const pago = situacao === "pago";
+  const atrasado = situacao === "atrasado";
+  const fimDeSemana = ehFimDeSemana(boleto.data_pagamento_prevista);
+  const fdsPendente = !pago && fimDeSemana;
+  const podeUmClique = fdsPendente && boleto.data_pagamento_prevista >= hoje;
+  const proximoUtil = proximoDiaUtil(boleto.data_pagamento_prevista);
+  const foiTransferido =
+    boleto.data_pagamento_prevista !== boleto.data_vencimento;
+  const formaAtual: FormaPagamento = boleto.forma_pagamento ?? "boleto";
+
+  const urlArquivo = (tipo: "boleto" | "comprovante", baixar = false) =>
+    `/api/boletos/${boleto.id}/arquivo?tipo=${tipo}${baixar ? "&baixar=1" : ""}`;
+
+  function abrirEdicao() {
+    setErro(null);
+    setDescricaoEdit(boleto.descricao);
+    setFornecedorEdit(boleto.fornecedor ?? "");
+    setValorEdit(formatarValorInput(boleto.valor));
+    setFormaEdit(boleto.forma_pagamento ?? "boleto");
+    setCodigoEdit(boleto.codigo_barras ?? "");
+    setObsEdit(boleto.observacoes ?? "");
+    setModalEditar(true);
+  }
+
+  async function salvarEdicao() {
+    const valorNumero = parseMoeda(valorEdit);
+    if (!descricaoEdit.trim()) {
+      setErro("Informe a descrição do boleto.");
+      return;
+    }
+    if (valorNumero === null || valorNumero < 0) {
+      setErro("Informe um valor válido, por exemplo 1.250,90.");
+      return;
+    }
+    setErro(null);
+    setOcupado("editar");
+    try {
+      const resultado = await editarBoleto(boleto.id, {
+        descricao: descricaoEdit,
+        fornecedor: fornecedorEdit,
+        valor: valorNumero,
+        forma_pagamento: formaEdit,
+        codigo_barras: codigoEdit,
+        observacoes: obsEdit,
+      });
+      if (!resultado.ok) {
+        setErro(resultado.erro);
+      } else {
+        setModalEditar(false);
+      }
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Erro ao salvar edição.");
+    } finally {
+      setOcupado(null);
+    }
+  }
   async function executar(nome: string, acao: () => Promise<ResultadoAcao>) {
     setErro(null);
     setOcupado(nome);
@@ -325,42 +484,6 @@
           );
         })}
       </div>
-                      href={urlArquivo(tipo, true)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-100"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Baixar
-                    </a>
-                  </>
-                )}
-                <button
-                  type="button"
-                  disabled={ocupado !== null}
-                  onClick={() => setScannerTipo(tipo)}
-                  className="inline-flex items-center gap-1 rounded-md bg-[#1B2B44] px-2 py-1 font-medium text-white hover:bg-[#131F33] disabled:opacity-60"
-                >
-                  <Camera className="h-3.5 w-3.5" />
-                  Escanear
-                </button>
-                <button
-                  type="button"
-                  disabled={ocupado !== null}
-                  onClick={() => refInput.current?.click()}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:opacity-60"
-                >
-                  {carregando ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Paperclip className="h-3.5 w-3.5" />
-                  )}
-                  {path ? "Trocar" : "Anexar"}
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
       {modalPagamento && (
         <ModalPagamento
           boleto={boleto}
