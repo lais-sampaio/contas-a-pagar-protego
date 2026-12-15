@@ -1,11 +1,14 @@
 export type StatusBoleto = "pendente" | "pago";
 
+export type FormaPagamento = "boleto" | "pix" | "cartao" | "dinheiro";
+
 export interface Boleto {
   id: string;
   user_id: string;
   descricao: string;
   fornecedor: string | null;
   valor: number;
+  forma_pagamento?: FormaPagamento | null;
   codigo_barras: string | null;
   observacoes: string | null;
   data_vencimento: string; // "YYYY-MM-DD" (original, nunca muda)
@@ -25,7 +28,10 @@ export type NovoBoleto = Pick<
   "descricao" | "valor" | "data_vencimento"
 > &
   Partial<
-    Pick<Boleto, "fornecedor" | "codigo_barras" | "observacoes">
+    Pick<
+      Boleto,
+      "fornecedor" | "codigo_barras" | "observacoes" | "forma_pagamento"
+    >
   >;
 
 export interface ResumoDiario {
@@ -37,3 +43,4 @@ export interface ResumoDiario {
 }
 
 export type SituacaoBoleto = "pago" | "atrasado" | "hoje" | "futuro";
+
