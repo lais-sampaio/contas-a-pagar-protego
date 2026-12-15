@@ -35,7 +35,9 @@ interface Props {
 export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
   const router = useRouter();
   const [ocupado, setOcupado] = useState(false);
-  const [baixandoTodos, setBaixandoTodos] = useState(false);
+  const [baixandoTipo, setBaixandoTipo] = useState<
+    "boleto" | "comprovante" | null
+  >(null);
   const [erro, setErro] = useState<string | null>(null);
 
   function fechar() {
@@ -65,7 +67,10 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
   });
 
   const pendentes = boletos.filter((b) => b.status === "pendente");
-  const qtdComArquivo = boletos.filter((b) => Boolean(b.boleto_path)).length;
+  const qtdBoletos = boletos.filter((b) => Boolean(b.boleto_path)).length;
+  const qtdComprovantes = boletos.filter((b) =>
+    Boolean(b.comprovante_path)
+  ).length;
   const soma = (lista: Boleto[]) =>
     Math.round(lista.reduce((acc, b) => acc + b.valor, 0) * 100) / 100;
 
@@ -87,21 +92,23 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
     }
   }
 
-  async function baixarTodos() {
+  async function baixarLote(tipo: "boleto" | "comprovante") {
     setErro(null);
-    setBaixandoTodos(true);
+    setBaixandoTipo(tipo);
     try {
+      const prefixo = tipo === "boleto" ? "boletos" : "comprovantes";
       const res = await baixarTodosPdfsDoDia(
         ordenados,
-        `boletos-protego-${dia}.pdf`
+        `${prefixo}-protego-${dia}.pdf`,
+        tipo
       );
       if (!res.ok) setErro(res.erro);
     } catch (e) {
       setErro(
-        e instanceof Error ? e.message : "Erro ao juntar os PDFs do dia."
+        e instanceof Error ? e.message : "Erro ao juntar os arquivos do dia."
       );
     } finally {
-      setBaixandoTodos(false);
+      setBaixandoTipo(null);
     }
   }
   return (
@@ -162,20 +169,36 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
             </div>
           </div>
 
-          {qtdComArquivo > 1 && (
-            <button
-              type="button"
-              disabled={baixandoTodos}
-              onClick={() => void baixarTodos()}
-              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1B2B44] px-3 py-2 text-xs font-medium text-white hover:bg-[#131F33] disabled:opacity-60"
-            >
-              {baixandoTodos ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )}
-              Baixar todos os {qtdComArquivo} PDFs juntos
-            </button>
+          {(qtdBoletos > 0 || qtdComprovantes > 0) && (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={baixandoTipo !== null || qtdBoletos === 0}
+                onClick={() => void baixarLote("boleto")}
+                className="flex items-center justify-center gap-1.5 rounded-lg bg-[#1B2B44] px-2.5 py-2 text-xs font-medium text-white hover:bg-[#131F33] disabled:opacity-40"
+              >
+                {baixandoTipo === "boleto" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                Baixar PDF ({qtdBoletos})
+              </button>
+
+              <button
+                type="button"
+                disabled={baixandoTipo !== null || qtdComprovantes === 0}
+                onClick={() => void baixarLote("comprovante")}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-[#1B2B44] bg-white px-2.5 py-2 text-xs font-medium text-[#1B2B44] hover:bg-slate-50 disabled:opacity-40"
+              >
+                {baixandoTipo === "comprovante" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                Baixar comprovante ({qtdComprovantes})
+              </button>
+            </div>
           )}
         </header>
 
