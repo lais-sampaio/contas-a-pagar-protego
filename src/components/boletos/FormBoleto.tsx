@@ -21,6 +21,7 @@ import {
   type DadosBoletoLido,
 } from "@/lib/leitorBoleto";
 import { enviarArquivo, removerArquivoEnviado } from "@/lib/storage";
+import type { FormaPagamento } from "@/types/boleto";
 import UploadArquivo from "@/components/boletos/UploadArquivo";
 import ScannerDocumentoModal from "@/components/boletos/ScannerDocumentoModal";
 
@@ -44,6 +45,8 @@ export default function FormBoleto({
   const [descricao, setDescricao] = useState("");
   const [fornecedor, setFornecedor] = useState("");
   const [valor, setValor] = useState("");
+  const [formaPagamento, setFormaPagamento] =
+    useState<FormaPagamento>("boleto");
   const [vencimento, setVencimento] = useState(vencimentoInicial);
 
   const [codigo, setCodigo] = useState("");
@@ -112,7 +115,8 @@ export default function FormBoleto({
     if (dig.length === 44 || dig.length === 47 || dig.length === 48) {
       const dados = decodificarBoleto(dig);
       if (dados) {
-        if (dados.valor !== null && !valor) setValor(formatarValorInput(dados.valor));
+        if (dados.valor !== null && !valor)
+          setValor(formatarValorInput(dados.valor));
         if (dados.vencimento && !vencimento) {
           setVencimento(dados.vencimento);
           setAgendarDiaUtil(false);
@@ -125,6 +129,7 @@ export default function FormBoleto({
     setDescricao("");
     setFornecedor("");
     setValor("");
+    setFormaPagamento("boleto");
     setVencimento("");
     setCodigo("");
     setObservacoes("");
@@ -153,6 +158,7 @@ export default function FormBoleto({
         descricao,
         fornecedor,
         valor: valorNumero,
+        forma_pagamento: formaPagamento,
         codigo_barras: codigo,
         observacoes,
         data_vencimento: vencimento,
@@ -227,7 +233,9 @@ export default function FormBoleto({
 
         <div className="grid gap-4 md:grid-cols-2">
           <label className="block md:col-span-2">
-            <span className="mb-1 block text-sm font-medium text-slate-700">Descrição *</span>
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Descrição *
+            </span>
             <input
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
@@ -237,7 +245,9 @@ export default function FormBoleto({
           </label>
 
           <label className="block">
-            <span className="mb-1 block text-sm font-medium text-slate-700">Fornecedor</span>
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Fornecedor
+            </span>
             <input
               value={fornecedor}
               onChange={(e) => setFornecedor(e.target.value)}
@@ -247,7 +257,9 @@ export default function FormBoleto({
           </label>
 
           <label className="block">
-            <span className="mb-1 block text-sm font-medium text-slate-700">Valor (R$) *</span>
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Valor (R$) *
+            </span>
             <input
               value={valor}
               onChange={(e) => setValor(e.target.value)}
@@ -258,7 +270,27 @@ export default function FormBoleto({
           </label>
 
           <label className="block">
-            <span className="mb-1 block text-sm font-medium text-slate-700">Data de vencimento *</span>
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Forma de pagamento *
+            </span>
+            <select
+              value={formaPagamento}
+              onChange={(e) =>
+                setFormaPagamento(e.target.value as FormaPagamento)
+              }
+              className={inputClasse}
+            >
+              <option value="boleto">Boleto</option>
+              <option value="pix">Pix</option>
+              <option value="cartao">Cartão</option>
+              <option value="dinheiro">Dinheiro</option>
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Data de vencimento *
+            </span>
             <input
               type="date"
               value={vencimento}
@@ -270,8 +302,10 @@ export default function FormBoleto({
             />
           </label>
 
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-slate-700">Linha digitável / código</span>
+          <label className="block md:col-span-2">
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Linha digitável / código
+            </span>
             <input
               value={codigo}
               onChange={(e) => aoDigitarCodigo(e.target.value)}
@@ -306,7 +340,9 @@ export default function FormBoleto({
         )}
 
         <label className="block">
-          <span className="mb-1 block text-sm font-medium text-slate-700">Observações</span>
+          <span className="mb-1 block text-sm font-medium text-slate-700">
+            Observações
+          </span>
           <textarea
             rows={2}
             value={observacoes}
@@ -358,9 +394,7 @@ export default function FormBoleto({
       <ScannerDocumentoModal
         aberto={scannerAberto}
         onFechar={() => setScannerAberto(false)}
-        onConcluir={(pdfFile, imgRecortada) =>
-          void aoEscolherArquivo(pdfFile, imgRecortada)
-        }
+        onConcluir={(pdfFile, imgRecortada) => void aoEscolherArquivo(pdfFile, imgRecortada)}
       />
     </>
   );
