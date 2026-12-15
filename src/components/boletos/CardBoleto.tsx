@@ -1,84 +1,3 @@
-"use client";
-
-import { useRef, useState } from "react";
-import { differenceInCalendarDays } from "date-fns";
-import {
-  AlertCircle,
-  AlertTriangle,
-  ArrowRightLeft,
-  CalendarClock,
-  Check,
-  CheckCircle2,
-  Copy,
-  Download,
-  Eye,
-  Loader2,
-  Paperclip,
-  Trash2,
-  Undo2,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import { TIPOS_PERMITIDOS } from "@/lib/constantes";
-import {
-  anexarArquivo,
-  desfazerPagamento,
-  excluirBoleto,
-  transferirParaDiaUtil,
-  type ResultadoAcao,
-} from "@/lib/actions/boletos";
-import {
-  deISO,
-  ehFimDeSemana,
-  proximoDiaUtil,
-  situacaoBoleto,
-} from "@/lib/datas";
-import { formatarDataBR, formatarMoeda } from "@/lib/formatadores";
-import {
-  enviarArquivo,
-  removerArquivoEnviado,
-  type ArquivoEnviado,
-} from "@/lib/storage";
-import type { Boleto } from "@/types/boleto";
-import Modal from "@/components/ui/Modal";
-import ModalPagamento from "@/components/boletos/ModalPagamento";
-import ModalTransferir from "@/components/boletos/ModalTransferir";
-
-interface Props {
-  boleto: Boleto;
-  hoje: string;
-}
-
-const botaoBase =
-  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-60";
-const botaoVerde = `${botaoBase} bg-emerald-600 text-white hover:bg-emerald-700`;
-const botaoAmbar = `${botaoBase} bg-amber-500 text-white hover:bg-amber-600`;
-const botaoContorno = `${botaoBase} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
-const botaoLeve = `${botaoBase} text-slate-600 hover:bg-slate-100`;
-
-export default function CardBoleto({ boleto, hoje }: Props) {
-  const inputBoleto = useRef<HTMLInputElement>(null);
-  const inputComprovante = useRef<HTMLInputElement>(null);
-
-  const [modalPagamento, setModalPagamento] = useState(false);
-  const [modalTransferir, setModalTransferir] = useState(false);
-  const [modalExcluir, setModalExcluir] = useState(false);
-  const [ocupado, setOcupado] = useState<string | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-  const [copiado, setCopiado] = useState(false);
-
-  const situacao = situacaoBoleto(boleto, hoje);
-  const pago = situacao === "pago";
-  const atrasado = situacao === "atrasado";
-  const fimDeSemana = ehFimDeSemana(boleto.data_pagamento_prevista);
-  const fdsPendente = !pago && fimDeSemana;
-  const podeUmClique = fdsPendente && boleto.data_pagamento_prevista >= hoje;
-  const proximoUtil = proximoDiaUtil(boleto.data_pagamento_prevista);
-  const foiTransferido =
-    boleto.data_pagamento_prevista !== boleto.data_vencimento;
-
-  const urlArquivo = (tipo: "boleto" | "comprovante", baixar = false) =>
-    `/api/boletos/${boleto.id}/arquivo?tipo=${tipo}${baixar ? "&baixar=1" : ""}`;
-
   async function executar(nome: string, acao: () => Promise<ResultadoAcao>) {
     setErro(null);
     setOcupado(nome);
@@ -180,6 +99,9 @@ export default function CardBoleto({ boleto, hoje }: Props) {
             Pendente
           </span>
         )}
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+          {ROTULO_FORMA[formaAtual]}
+        </span>
         {fdsPendente && (
           <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
             <AlertTriangle className="h-3 w-3" /> Fim de semana
@@ -236,8 +158,6 @@ export default function CardBoleto({ boleto, hoje }: Props) {
           {erro}
         </p>
       )}
-
-      {/* AÇÕES PRINCIPAIS */}
       <div className="mt-3 flex flex-wrap gap-2">
         {!pago && (
           <>
@@ -250,27 +170,25 @@ export default function CardBoleto({ boleto, hoje }: Props) {
               <CheckCircle2 className="h-4 w-4" />
               Marcar como pago
             </button>
-
             {podeUmClique && (
               <button
                 type="button"
                 onClick={() =>
-                  void executar("transferir", () =>
+                  void executar("dia-util", () =>
                     transferirParaDiaUtil(boleto.id)
                   )
                 }
                 disabled={ocupado !== null}
                 className={botaoAmbar}
               >
-                {ocupado === "transferir" ? (
+                {ocupado === "dia-util" ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <CalendarClock className="h-4 w-4" />
                 )}
-                Transferir para dia útil ({formatarDataBR(proximoUtil)})
+                Mover p/ {formatarDataBR(proximoUtil)}
               </button>
             )}
-
             <button
               type="button"
               onClick={() => setModalTransferir(true)}
@@ -278,7 +196,7 @@ export default function CardBoleto({ boleto, hoje }: Props) {
               className={botaoContorno}
             >
               <ArrowRightLeft className="h-4 w-4" />
-              {podeUmClique ? "Escolher data" : "Transferir data"}
+              Transferir
             </button>
           </>
         )}
@@ -300,155 +218,307 @@ export default function CardBoleto({ boleto, hoje }: Props) {
             Desfazer pagamento
           </button>
         )}
-      </div>
 
-      {/* ARQUIVOS E EXCLUSÃO */}
-      <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-slate-100 pt-3">
-        {boleto.boleto_path ? (
-          <>
-            <a
-              href={urlArquivo("boleto")}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={botaoLeve}
-            >
-              <Eye className="h-4 w-4" />
-              Ver boleto
-            </a>
-            <a href={urlArquivo("boleto", true)} className={botaoLeve}>
-              <Download className="h-4 w-4" />
-              Baixar
-            </a>
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={() => inputBoleto.current?.click()}
-            disabled={ocupado !== null}
-            className={botaoLeve}
-          >
-            {ocupado === "anexar-boleto" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Paperclip className="h-4 w-4" />
-            )}
-            Anexar boleto
-          </button>
-        )}
-
-        {pago &&
-          (boleto.comprovante_path ? (
-            <>
-              <a
-                href={urlArquivo("comprovante")}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={botaoLeve}
-              >
-                <Eye className="h-4 w-4" />
-                Ver comprovante
-              </a>
-              <a href={urlArquivo("comprovante", true)} className={botaoLeve}>
-                <Download className="h-4 w-4" />
-                Baixar
-              </a>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => inputComprovante.current?.click()}
-              disabled={ocupado !== null}
-              className={botaoLeve}
-            >
-              {ocupado === "anexar-comprovante" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Paperclip className="h-4 w-4" />
-              )}
-              Anexar comprovante
-            </button>
-          ))}
+        <button
+          type="button"
+          onClick={abrirEdicao}
+          disabled={ocupado !== null}
+          className={botaoContorno}
+        >
+          <Pencil className="h-4 w-4" />
+          Editar
+        </button>
 
         <button
           type="button"
           onClick={() => setModalExcluir(true)}
           disabled={ocupado !== null}
-          className={`${botaoLeve} ml-auto text-red-600 hover:bg-red-50`}
+          className={`${botaoLeve} text-red-600 hover:bg-red-50`}
         >
           <Trash2 className="h-4 w-4" />
           Excluir
         </button>
       </div>
 
-      <input
-        ref={inputBoleto}
-        type="file"
-        accept={TIPOS_PERMITIDOS.join(",")}
-        className="hidden"
-        onChange={(e) => {
-          void anexar("boleto", e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
-      <input
-        ref={inputComprovante}
-        type="file"
-        accept={TIPOS_PERMITIDOS.join(",")}
-        className="hidden"
-        onChange={(e) => {
-          void anexar("comprovante", e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
+      <div className="mt-3 space-y-2 border-t border-slate-100 pt-3 text-xs">
+        <input
+          ref={inputBoleto}
+          type="file"
+          accept={TIPOS_PERMITIDOS}
+          className="hidden"
+          onChange={(e) => {
+            const arq = e.target.files?.[0];
+            e.target.value = "";
+            void anexar("boleto", arq);
+          }}
+        />
+        <input
+          ref={inputComprovante}
+          type="file"
+          accept={TIPOS_PERMITIDOS}
+          className="hidden"
+          onChange={(e) => {
+            const arq = e.target.files?.[0];
+            e.target.value = "";
+            void anexar("comprovante", arq);
+          }}
+        />
+
+        {(["boleto", "comprovante"] as const).map((tipo) => {
+          const path =
+            tipo === "boleto" ? boleto.boleto_path : boleto.comprovante_path;
+          const rotulo = tipo === "boleto" ? "Boleto / Nota" : "Comprovante";
+          const refInput = tipo === "boleto" ? inputBoleto : inputComprovante;
+          const carregando = ocupado === `anexar-${tipo}`;
+
+          return (
+            <div
+              key={tipo}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2"
+            >
+              <span className="font-medium text-slate-700">{rotulo}</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {path && (
+                  <>
+                    <a
+                      href={urlArquivo(tipo, false)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-100"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Ver
+                    </a>
+                    <a
+                      href={urlArquivo(tipo, true)}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-100"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Baixar
+                    </a>
+                  </>
+                )}
+                <button
+                  type="button"
+                  disabled={ocupado !== null}
+                  onClick={() => setScannerTipo(tipo)}
+                  className="inline-flex items-center gap-1 rounded-md bg-[#1B2B44] px-2 py-1 font-medium text-white hover:bg-[#131F33] disabled:opacity-60"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Escanear
+                </button>
+                <button
+                  type="button"
+                  disabled={ocupado !== null}
+                  onClick={() => refInput.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                >
+                  {carregando ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Paperclip className="h-3.5 w-3.5" />
+                  )}
+                  {path ? "Trocar" : "Anexar"}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+                      href={urlArquivo(tipo, true)}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-100"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Baixar
+                    </a>
+                  </>
+                )}
+                <button
+                  type="button"
+                  disabled={ocupado !== null}
+                  onClick={() => setScannerTipo(tipo)}
+                  className="inline-flex items-center gap-1 rounded-md bg-[#1B2B44] px-2 py-1 font-medium text-white hover:bg-[#131F33] disabled:opacity-60"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Escanear
+                </button>
+                <button
+                  type="button"
+                  disabled={ocupado !== null}
+                  onClick={() => refInput.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                >
+                  {carregando ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Paperclip className="h-3.5 w-3.5" />
+                  )}
+                  {path ? "Trocar" : "Anexar"}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
       {modalPagamento && (
         <ModalPagamento
           boleto={boleto}
           hoje={hoje}
-          onClose={() => setModalPagamento(false)}
+          onFechar={() => setModalPagamento(false)}
         />
       )}
+
       {modalTransferir && (
         <ModalTransferir
           boleto={boleto}
-          hoje={hoje}
-          onClose={() => setModalTransferir(false)}
+          onFechar={() => setModalTransferir(false)}
         />
       )}
+
       {modalExcluir && (
-        <Modal titulo="Excluir boleto" onClose={() => setModalExcluir(false)}>
-          <div className="space-y-4">
-            <p className="text-sm text-slate-700">
-              Excluir <strong>{boleto.descricao}</strong> (
-              {formatarMoeda(boleto.valor)})? Os arquivos anexados também serão
-              apagados e isso não pode ser desfeito.
-            </p>
-            <div className="flex justify-end gap-2">
+        <Modal
+          titulo="Excluir lançamento"
+          onFechar={() => setModalExcluir(false)}
+        >
+          <p className="text-sm text-slate-600">
+            Tem certeza que deseja excluir{" "}
+            <strong className="text-slate-900">{boleto.descricao}</strong>? Os
+            arquivos anexados também serão removidos.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setModalExcluir(false)}
+              className={botaoContorno}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={ocupado === "excluir"}
+              onClick={() => void confirmarExclusao()}
+              className={`${botaoBase} bg-red-600 text-white hover:bg-red-700`}
+            >
+              {ocupado === "excluir" && (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              )}
+              Excluir
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {modalEditar && (
+        <Modal
+          titulo="Editar lançamento"
+          onFechar={() => setModalEditar(false)}
+        >
+          <div className="space-y-3">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-700">
+                Descrição *
+              </span>
+              <input
+                value={descricaoEdit}
+                onChange={(e) => setDescricaoEdit(e.target.value)}
+                className={inputClasse}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-700">
+                Fornecedor
+              </span>
+              <input
+                value={fornecedorEdit}
+                onChange={(e) => setFornecedorEdit(e.target.value)}
+                className={inputClasse}
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-700">
+                  Valor (R$) *
+                </span>
+                <input
+                  value={valorEdit}
+                  onChange={(e) => setValorEdit(e.target.value)}
+                  inputMode="decimal"
+                  className={inputClasse}
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-700">
+                  Forma de pagamento
+                </span>
+                <select
+                  value={formaEdit}
+                  onChange={(e) =>
+                    setFormaEdit(e.target.value as FormaPagamento)
+                  }
+                  className={inputClasse}
+                >
+                  <option value="boleto">Boleto</option>
+                  <option value="pix">Pix</option>
+                  <option value="cartao">Cartão</option>
+                  <option value="dinheiro">Dinheiro</option>
+                </select>
+              </label>
+            </div>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-700">
+                Linha digitável / código
+              </span>
+              <input
+                value={codigoEdit}
+                onChange={(e) => setCodigoEdit(e.target.value)}
+                className={inputClasse}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-700">
+                Observações
+              </span>
+              <textarea
+                rows={2}
+                value={obsEdit}
+                onChange={(e) => setObsEdit(e.target.value)}
+                className={inputClasse}
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setModalExcluir(false)}
-                disabled={ocupado === "excluir"}
+                onClick={() => setModalEditar(false)}
                 className={botaoContorno}
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                onClick={() => void confirmarExclusao()}
-                disabled={ocupado === "excluir"}
-                className={`${botaoBase} bg-red-600 text-white hover:bg-red-700`}
+                disabled={ocupado === "editar"}
+                onClick={() => void salvarEdicao()}
+                className={`${botaoBase} bg-[#1B2B44] text-white hover:bg-[#131F33]`}
               >
-                {ocupado === "excluir" ? (
+                {ocupado === "editar" && (
                   <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Trash2 className="h-4 w-4" />
                 )}
-                Excluir
+                Salvar alterações
               </button>
             </div>
           </div>
         </Modal>
       )}
+
+      <ScannerDocumentoModal
+        aberto={scannerTipo !== null}
+        onFechar={() => setScannerTipo(null)}
+        onConcluir={(pdfFile) => {
+          const destino = scannerTipo ?? "boleto";
+          setScannerTipo(null);
+          void anexar(destino, pdfFile);
+        }}
+      />
     </article>
   );
 }
