@@ -194,17 +194,71 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
 export async function extrairDadosDePDF(
   file: File
 ): Promise<DadosBoletoLido | null> {
-  const formData = new FormData();
-  formData.append("file", file);
+  // 1. Tenta ler texto nativo do PDF direto no navegador via pdfjs-dist
+  try {
+    const pdfjs = await import("pdfjs-dist");
+    pdfjs.GlobalWorkerOptions.workerSrc = `https://jsdelivr.net{pdfjs.version}/build/pdf.worker.min.mjs`;
 
-  const resp = await fetch("/api/ler-boleto", {
-    method: "POST",
-    body: formData,
-  });
+    const buffer = await file.arrayBuffer();
+    const pdf = await pdfjs.getDocument({ data: buffer }).promise;
 
-  if (!resp.ok) return null;
-  const json = await resp.json();
-  return json.dados ?? null;
+    let textoCompleto = "";
+    const maxPaginas = Math.min(pdf.numPages, 3);
+    for (let p = 1; p <= maxPaginas; p++) {
+      const pagina = await pdf.getPage(p);
+      const conteudo = await pagina.getTextContent();
+      const strings = conteudo.items.map((item) =>
+        "str" in item ? item.str : ""
+      );
+      textoCompleto += "\n" + strings.join(" ");
+    }
+
+    const dadosTexto = extrairBoletoDeTexto(textoCompleto);
+    if (dadosTexto && (dadosTexto.linhaDigitavel || dadosTexto.valor)) {
+      return dadosTexto;
+    }
+
+    // 2. Se o PDF for escaneado (só imagem, sem texto selecionável), renderiza a página 1 e roda OCR/código de barras
+    const pagina1 = await pdf.getPage(1);
+    const viewport = pagina1.getViewport({ scale: 2.2 });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      await pagina1.render({ canvasContext: ctx, viewport }).promise;
+      const blob = await new Promise<Blob | null>((res) =>
+        canvas.toBlob(res, "image/jpeg", 0.94)
+      );
+      if (blob) {
+        const imgFile = new File([blob], "pagina-pdf.jpg", {
+          type: "image/jpeg",
+        });
+        const dadosImg = await extrairDadosDeImagem(imgFile);
+        if (dadosImg) return dadosImg;
+      }
+    }
+  } catch {
+    // Fallback para a rota de servidor caso o navegador bloqueie o worker
+  }
+
+  // 3. Fallback: tenta via API do servidor
+  try {
+    const formData = new FormData();
+    formData.append("file", file);
+    const resp = await fetch("/api/ler-boleto", {
+      method: "POST",
+      body: formData,
+    });
+    if (resp.ok) {
+      const json = await resp.json();
+      if (json.dados) return json.dados;
+    }
+  } catch {
+    // Segue para preenchimento manual
+  }
+
+  return null;
 }
 
 function gerarRecorteAmpliado(
