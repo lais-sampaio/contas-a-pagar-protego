@@ -132,8 +132,8 @@ function extrairVencimentoDoTexto(texto: string): string | null {
 function extrairValorDoTexto(texto: string): number | null {
   const padroes = [
     /valor\s+total\s+do\s+documento[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s+do\s+documento[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
     /valor\s+cobrado[\s\S]{0,30}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
-    /valor\s+do\s+documento[\s\S]{0,30}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
     /valor\s*:\s*(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
   ];
   for (const regex of padroes) {
@@ -150,9 +150,9 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   const limpo = normalizarOCR(texto);
 
   const regexBancario =
-    /\d{5}[\.\s-]?\d{5}[\s]+\d{5}[\.\s-]?\d{6}[\s]+\d{5}[\.\s-]?\d{6}[\s]+\d[\s]+\d{14}/;
+    /\d{5}[\.\s-]?\d{5}[\s]*\d{5}[\.\s-]?\d{6}[\s]*\d{5}[\.\s-]?\d{6}[\s]*\d[\s]*\d{14}/;
   const regexArrecadacao =
-    /8\d{10}[\s-]?\d[\s]+\d{11}[\s-]?\d[\s]+\d{11}[\s-]?\d[\s]+\d{11}[\s-]?\d/;
+    /8\d{10}[\s-]?\d[\s]*\d{11}[\s-]?\d[\s]*\d{11}[\s-]?\d[\s]*\d{11}[\s-]?\d/;
 
   let achado: DadosBoletoLido | null = null;
 
@@ -179,16 +179,21 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
     if (sequencia) achado = decodificarBoleto(sequencia[0]);
   }
 
-  if (!achado) return null;
+  const valorTexto = extrairValorDoTexto(texto);
+  const vencimentoTexto = extrairVencimentoDoTexto(texto);
+
+  if (!achado && !valorTexto && !vencimentoTexto) return null;
 
   return {
-    linhaDigitavel: achado.linhaDigitavel,
-    valor: achado.valor ?? extrairValorDoTexto(texto),
-    vencimento: achado.vencimento ?? extrairVencimentoDoTexto(texto),
+    linhaDigitavel: achado?.linhaDigitavel ?? "",
+    valor: achado?.valor ?? valorTexto,
+    vencimento: achado?.vencimento ?? vencimentoTexto,
   };
 }
 
-export async function extrairDadosDePDF(file: File): Promise<DadosBoletoLido | null> {
+export async function extrairDadosDePDF(
+  file: File
+): Promise<DadosBoletoLido | null> {
   const formData = new FormData();
   formData.append("file", file);
 
@@ -240,7 +245,9 @@ function gerarRecorteAmpliado(
   return canvas.toDataURL("image/jpeg", 0.94);
 }
 
-export async function extrairDadosDeImagem(file: File): Promise<DadosBoletoLido | null> {
+export async function extrairDadosDeImagem(
+  file: File
+): Promise<DadosBoletoLido | null> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -290,7 +297,9 @@ export async function extrairDadosDeImagem(file: File): Promise<DadosBoletoLido 
           try {
             const res = await fetch(dataUrl);
             const blob = await res.blob();
-            const imgFile = new File([blob], "boleto.jpg", { type: "image/jpeg" });
+            const imgFile = new File([blob], "boleto.jpg", {
+              type: "image/jpeg",
+            });
             const resultado = await leitor.scanFile(imgFile, false);
             const dados = decodificarBoleto(resultado);
             if (dados) return dados;
