@@ -1,6 +1,7 @@
 "use client";
 
-import { CheckCircle2, Clock, Printer, Receipt } from "lucide-react";
+import { useState } from "react";
+import { CheckCircle2, Clock, Eye, Printer, Receipt, X } from "lucide-react";
 import {
   formatarDataBR,
   formatarMoeda,
@@ -32,6 +33,8 @@ function escaparHtml(texto: string): string {
 }
 
 export default function ResumoDoMes({ boletos, ano, mes }: Props) {
+  const [modalAberto, setModalAberto] = useState(false);
+
   const prefixo = mes === undefined ? String(ano) : mesParam(ano, mes);
   const periodo = mes === undefined ? "ano" : "mês";
   const tituloPeriodo =
@@ -128,7 +131,6 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
     janela.focus();
     setTimeout(() => janela.print(), 250);
   }
-
   const cartoes = [
     {
       titulo: `Total do ${periodo}`,
@@ -154,37 +156,180 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
   ];
 
   return (
-    <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-3">
-        {cartoes.map(({ titulo, valor, detalhe, Icone, cor }) => (
-          <div
-            key={titulo}
-            className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4"
+    <>
+      <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-3">
+          {cartoes.map(({ titulo, valor, detalhe, Icone, cor }) => (
+            <div
+              key={titulo}
+              className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4"
+            >
+              <div className={`rounded-lg p-2 ${cor}`}>
+                <Icone className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-xs font-medium text-slate-500">{titulo}</p>
+                <p className="text-lg font-semibold text-slate-900">
+                  {formatarMoeda(valor)}
+                </p>
+                <p className="text-xs text-slate-500">{detalhe}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setModalAberto(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1B2B44] hover:bg-slate-50"
           >
-            <div className={`rounded-lg p-2 ${cor}`}>
-              <Icone className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-500">{titulo}</p>
-              <p className="text-lg font-semibold text-slate-900">
-                {formatarMoeda(valor)}
-              </p>
-              <p className="text-xs text-slate-500">{detalhe}</p>
-            </div>
-          </div>
-        ))}
+            <Eye className="h-4 w-4" />
+            Ver relatório do {periodo}
+          </button>
+
+          <button
+            type="button"
+            onClick={imprimirRelatorio}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#131F33]"
+          >
+            <Printer className="h-4 w-4" />
+            Imprimir relatório do {periodo}
+          </button>
+        </div>
       </div>
 
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={imprimirRelatorio}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1B2B44] hover:bg-slate-50"
+      {modalAberto && (
+        <div
+          data-modal
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4"
         >
-          <Printer className="h-4 w-4" />
-          Imprimir relatório do {periodo}
-        </button>
-      </div>
-    </div>
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+              <div>
+                <h3 className="text-base font-bold text-[#1B2B44]">
+                  Relatório de pagamentos — {tituloPeriodo}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {pluralBoletos(doPeriodo.length)} • Total:{" "}
+                  {formatarMoeda(soma(doPeriodo))}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={imprimirRelatorio}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#131F33]"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  Imprimir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalAberto(false)}
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                  aria-label="Fechar relatório"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3 text-xs">
+              <div>
+                <span className="text-slate-500">Total do {periodo}: </span>
+                <strong className="text-slate-900">
+                  {formatarMoeda(soma(doPeriodo))}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500">A pagar: </span>
+                <strong className="text-amber-700">
+                  {formatarMoeda(soma(pendentes))}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Pago: </span>
+                <strong className="text-emerald-700">
+                  {formatarMoeda(soma(pagos))}
+                </strong>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="sticky top-0 bg-[#1B2B44] text-white">
+                  <tr>
+                    <th className="px-4 py-2.5 font-semibold">Data pagto.</th>
+                    <th className="px-4 py-2.5 font-semibold">Descrição</th>
+                    <th className="px-4 py-2.5 font-semibold">Fornecedor</th>
+                    <th className="px-4 py-2.5 font-semibold">Forma</th>
+                    <th className="px-4 py-2.5 font-semibold">Status</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">
+                      Valor
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {doPeriodo.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-4 py-8 text-center text-slate-500"
+                      >
+                        Nenhum lançamento neste período.
+                      </td>
+                    </tr>
+                  ) : (
+                    doPeriodo.map((b) => {
+                      const extra = b as Boleto & {
+                        forma_pagamento?: string | null;
+                      };
+                      const forma =
+                        ROTULO_FORMA[
+                          (extra.forma_pagamento ?? "boleto").toLowerCase()
+                        ] ?? "Boleto";
+                      const pago = b.status === "pago";
+
+                      return (
+                        <tr key={b.id} className="hover:bg-slate-50">
+                          <td className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-800">
+                            {formatarDataBR(b.data_pagamento_prevista)}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-900">
+                            {b.descricao}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-600">
+                            {b.fornecedor || "-"}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-700">
+                            {forma}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                pago
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {pago ? "Pago" : "A pagar"}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold text-slate-900">
+                            {formatarMoeda(b.valor)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
+
