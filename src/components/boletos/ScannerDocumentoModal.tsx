@@ -64,12 +64,16 @@ export default function ScannerDocumentoModal({
       ctx.translate(canvas.width / 2, canvas.height / 2);
       ctx.rotate(Math.PI / 2);
       ctx.drawImage(img, -img.width / 2, -img.height / 2);
-      canvas.toBlob((blob) => {
-        if (!blob) return;
-        URL.revokeObjectURL(imagemUrl);
-        setImagemUrl(URL.createObjectURL(blob));
-        setCantos(CANTOS_INICIAIS);
-      }, "image/jpeg", 0.96);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) return;
+          URL.revokeObjectURL(imagemUrl);
+          setImagemUrl(URL.createObjectURL(blob));
+          setCantos(CANTOS_INICIAIS);
+        },
+        "image/jpeg",
+        0.98
+      );
     };
     img.src = imagemUrl;
   }
@@ -108,8 +112,9 @@ export default function ScannerDocumentoModal({
       const larguraMedia = (larguraTop + larguraBot) / 2;
       const alturaMedia = (alturaLeft + alturaRight) / 2;
 
-      const maxDim = 2400;
-      const escala = Math.min(2, maxDim / Math.max(larguraMedia, alturaMedia));
+      // Resolução 300 DPI (padrão scanner profissional A4: até 3200px)
+      const maxDim = 3200;
+      const escala = Math.min(2.5, maxDim / Math.max(larguraMedia, alturaMedia));
       const destW = Math.round(larguraMedia * escala);
       const destH = Math.round(alturaMedia * escala);
 
@@ -120,21 +125,15 @@ export default function ScannerDocumentoModal({
       srcCtx.drawImage(img, 0, 0);
       const srcData = srcCtx.getImageData(0, 0, img.width, img.height);
 
-      const outCanvas = document.createElement("canvas");
-      outCanvas.width = destW;
-      outCanvas.height = destH;
-      const outCtx = outCanvas.getContext("2d")!;
-      const outData = outCtx.createImageData(destW, destH);
-
-      const ocrCanvas = document.createElement("canvas");
-      ocrCanvas.width = destW;
-      ocrCanvas.height = destH;
-      const ocrCtx = ocrCanvas.getContext("2d")!;
-      const ocrData = ocrCtx.createImageData(destW, destH);
+      // 1. Recorte em perspectiva em alta resolução (sem lavar cores)
+      const rawCanvas = document.createElement("canvas");
+      rawCanvas.width = destW;
+      rawCanvas.height = destH;
+      const rawCtx = rawCanvas.getContext("2d")!;
+      const rawData = rawCtx.createImageData(destW, destH);
 
       const s = srcData.data;
-      const d = outData.data;
-      const o = ocrData.data;
+      const rArr = rawData.data;
       const sw = img.width;
       const sh = img.height;
 
@@ -165,45 +164,122 @@ export default function ScannerDocumentoModal({
           const w01 = (1 - dx) * dy;
           const w11 = dx * dy;
 
-          const r = s[i00] * w00 + s[i10] * w10 + s[i01] * w01 + s[i11] * w11;
-          const g = s[i00 + 1] * w00 + s[i10 + 1] * w10 + s[i01 + 1] * w01 + s[i11 + 1] * w11;
-          const b = s[i00 + 2] * w00 + s[i10 + 2] * w10 + s[i01 + 2] * w01 + s[i11 + 2] * w11;
-
           const di = (y * destW + x) * 4;
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          rArr[di] = s[i00] * w00 + s[i10] * w10 + s[i01] * w01 + s[i11] * w11;
+          rArr[di + 1] =
+            s[i00 + 1] * w00 +
+            s[i10 + 1] * w10 +
+            s[i01 + 1] * w01 +
+            s[i11 + 1] * w11;
+          rArr[di + 2] =
+            s[i00 + 2] * w00 +
+            s[i10 + 2] * w10 +
+            s[i01 + 2] * w01 +
+            s[i11 + 2] * w11;
+          rArr[di + 3] = 255;
+        }
+      }
+      rawCtx.putImageData(rawData, 0, 0);
 
-          // Camada de leitura OCR
-          let pb = (lum - 128) * 1.65 + 145;
-          if (pb > 215) pb = 255;
-          if (pb < 45) pb = 0;
+      // 2. Mapa de iluminação local (igual HP Smart: remove sombra sem apagar texto fino)
+      const gridW = 32;
+      const gridH = 44;
+      const bgCanvas = document.createElement("canvas");
+      bgCanvas.width = gridW;
+      bgCanvas.height = gridH;
+      const bgCtx = bgCanvas.getContext("2d")!;
+      bgCtx.filter = "blur(2px)";
+      bgCtx.drawImage(rawCanvas, 0, 0, gridW, gridH);
+
+      const bgUpCanvas = document.createElement("canvas");
+      bgUpCanvas.width = destW;
+      bgUpCanvas.height = destH;
+      const bgUpCtx = bgUpCanvas.getContext("2d")!;
+      bgUpCtx.drawImage(bgCanvas, 0, 0, destW, destH);
+      const bgData = bgUpCtx.getImageData(0, 0, destW, destH).data;
+
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = destW;
+      outCanvas.height = destH;
+      const outCtx = outCanvas.getContext("2d")!;
+      const outData = outCtx.createImageData(destW, destH);
+
+      const ocrCanvas = document.createElement("canvas");
+      ocrCanvas.width = destW;
+      ocrCanvas.height = destH;
+      const ocrCtx = ocrCanvas.getContext("2d")!;
+      const ocrData = ocrCtx.createImageData(destW, destH);
+
+      const d = outData.data;
+      const o = ocrData.data;
+
+      // 3. Normalização pelo papel local + nitidez (Unsharp Mask)
+      const stride = destW * 4;
+      for (let y = 0; y < destH; y++) {
+        for (let x = 0; x < destW; x++) {
+          const i = y * stride + x * 4;
+
+          // Nitidez nas bordas das letras
+          let r = rArr[i];
+          let g = rArr[i + 1];
+          let b = rArr[i + 2];
+          if (x > 0 && x < destW - 1 && y > 0 && y < destH - 1) {
+            const mediaR =
+              (rArr[i - 4] + rArr[i + 4] + rArr[i - stride] + rArr[i + stride]) *
+              0.25;
+            const mediaG =
+              (rArr[i - 3] + rArr[i + 5] + rArr[i - stride + 1] + rArr[i + stride + 1]) *
+              0.25;
+            const mediaB =
+              (rArr[i - 2] + rArr[i + 6] + rArr[i - stride + 2] + rArr[i + stride + 2]) *
+              0.25;
+            const sharp = 0.55;
+            r = r + (r - mediaR) * sharp;
+            g = g + (g - mediaG) * sharp;
+            b = b + (b - mediaB) * sharp;
+          }
+
+          // Divide cada canal pelo branco local daquela região da folha
+          const bgR = Math.max(115, bgData[i]);
+          const bgG = Math.max(115, bgData[i + 1]);
+          const bgB = Math.max(115, bgData[i + 2]);
+
+          let nr = (r / bgR) * 255;
+          let ng = (g / bgG) * 255;
+          let nb = (b / bgB) * 255;
+
+          // Curva suave: branco do papel fica limpo sem afinar letras pretas
+          const curva = (v: number) => {
+            if (v > 234) return 255;
+            const c = (v - 128) * 1.16 + 124;
+            return Math.min(255, Math.max(0, Math.round(c)));
+          };
+
+          nr = curva(nr);
+          ng = curva(ng);
+          nb = curva(nb);
+
+          const lum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+          let pb = (lum - 128) * 1.55 + 140;
+          if (pb > 225) pb = 255;
+          if (pb < 35) pb = 0;
           pb = Math.min(255, Math.max(0, Math.round(pb)));
-          o[di] = pb;
-          o[di + 1] = pb;
-          o[di + 2] = pb;
-          o[di + 3] = 255;
+
+          o[i] = pb;
+          o[i + 1] = pb;
+          o[i + 2] = pb;
+          o[i + 3] = 255;
 
           if (modoPretoBranco) {
-            d[di] = pb;
-            d[di + 1] = pb;
-            d[di + 2] = pb;
-            d[di + 3] = 255;
+            d[i] = pb;
+            d[i + 1] = pb;
+            d[i + 2] = pb;
+            d[i + 3] = 255;
           } else {
-            // Equilíbrio natural: limpa apenas o fundo claro sem lavar letras finas
-            const maxC = Math.max(r, g, b);
-            const minC = Math.min(r, g, b);
-            const saturacao = maxC === 0 ? 0 : (maxC - minC) / maxC;
-
-            if (lum > 186 && saturacao < 0.18) {
-              d[di] = 255;
-              d[di + 1] = 255;
-              d[di + 2] = 255;
-            } else {
-              const fator = 1.18;
-              d[di] = Math.min(255, Math.max(0, Math.round((r - 128) * fator + 118)));
-              d[di + 1] = Math.min(255, Math.max(0, Math.round((g - 128) * fator + 118)));
-              d[di + 2] = Math.min(255, Math.max(0, Math.round((b - 128) * fator + 118)));
-            }
-            d[di + 3] = 255;
+            d[i] = nr;
+            d[i + 1] = ng;
+            d[i + 2] = nb;
+            d[i + 3] = 255;
           }
         }
       }
@@ -231,7 +307,7 @@ export default function ScannerDocumentoModal({
 
       const pageW = pdf.internal.pageSize.getWidth();
       const pageH = pdf.internal.pageSize.getHeight();
-      const margem = 6;
+      const margem = 5;
       const areaW = pageW - margem * 2;
       const areaH = pageH - margem * 2;
 
@@ -245,7 +321,9 @@ export default function ScannerDocumentoModal({
 
       const pdfBlob = pdf.output("blob");
       const nomeArquivo = `boleto-escaneado-${Date.now()}.pdf`;
-      const pdfFile = new File([pdfBlob], nomeArquivo, { type: "application/pdf" });
+      const pdfFile = new File([pdfBlob], nomeArquivo, {
+        type: "application/pdf",
+      });
 
       onConcluir(pdfFile, imgParaLeitura);
       onFechar();
@@ -255,7 +333,9 @@ export default function ScannerDocumentoModal({
   }
   if (!aberto) return null;
 
-  const poligonoPontos = cantos.map((c) => `${c.x * 100},${c.y * 100}`).join(" ");
+  const poligonoPontos = cantos
+    .map((c) => `${c.x * 100},${c.y * 100}`)
+    .join(" ");
 
   return (
     <div
@@ -266,7 +346,7 @@ export default function ScannerDocumentoModal({
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <div className="flex items-center gap-2 font-semibold text-slate-900">
             <Camera className="h-5 w-5 text-[#1B2B44]" />
-            <span>Escanear Boleto (PDF Colorido HD)</span>
+            <span>Escanear Boleto (PDF HD)</span>
           </div>
           <button
             type="button"
@@ -289,7 +369,7 @@ export default function ScannerDocumentoModal({
                 </p>
                 <p className="text-xs text-slate-500">
                   Na próxima tela você puxa os 4 cantos para recortar as bordas e
-                  gerar o PDF colorido em alta resolução.
+                  gerar o PDF em alta nitidez.
                 </p>
               </div>
               <button
@@ -324,7 +404,9 @@ export default function ScannerDocumentoModal({
 
               <div
                 ref={areaRef}
-                onPointerMove={(e) => atualizarPosicaoCanto(e.clientX, e.clientY)}
+                onPointerMove={(e) =>
+                  atualizarPosicaoCanto(e.clientX, e.clientY)
+                }
                 onPointerUp={() => setArrastandoIdx(null)}
                 onPointerLeave={() => setArrastandoIdx(null)}
                 className="relative mx-auto select-none overflow-hidden rounded-xl border border-slate-300 bg-slate-900 touch-none"
