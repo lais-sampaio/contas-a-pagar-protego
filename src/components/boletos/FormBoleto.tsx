@@ -66,7 +66,7 @@ export default function FormBoleto({
   const dataSugerida = fimDeSemana ? proximoDiaUtil(vencimento) : null;
 
   function aplicarDadosLidos(dados: DadosBoletoLido, origem: string) {
-    setCodigo(dados.linhaDigitavel);
+    if (dados.linhaDigitavel) setCodigo(dados.linhaDigitavel);
     if (dados.valor !== null) setValor(formatarValorInput(dados.valor));
     if (dados.vencimento) {
       setVencimento(dados.vencimento);
@@ -98,13 +98,21 @@ export default function FormBoleto({
         }
       } else if (novoArquivo.type === "application/pdf") {
         const dados = await extrairDadosDePDF(novoArquivo);
-        if (dados) aplicarDadosLidos(dados, "PDF");
+        if (dados) {
+          aplicarDadosLidos(dados, "PDF");
+        } else {
+          setAvisoLeitura(
+            "PDF anexado! Este arquivo não possui texto selecionável — preencha os dados manualmente."
+          );
+        }
       } else if (novoArquivo.type.startsWith("image/")) {
         const dados = await extrairDadosDeImagem(novoArquivo);
         if (dados) aplicarDadosLidos(dados, "foto");
       }
     } catch {
-      // Segue normalmente
+      setAvisoLeitura(
+        "Arquivo anexado! Não foi possível ler automaticamente — preencha os dados manualmente."
+      );
     } finally {
       setLendoArquivo(false);
     }
@@ -268,7 +276,6 @@ export default function FormBoleto({
               className={inputClasse}
             />
           </label>
-
           <label className="block">
             <span className="mb-1 block text-sm font-medium text-slate-700">
               Forma de pagamento *
