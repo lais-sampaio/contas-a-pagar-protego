@@ -149,6 +149,7 @@ function extrairValorDoTexto(texto: string): number | null {
 export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   const limpo = normalizarOCR(texto);
 
+  // Busca flexível: aceita pontos, espaços ou quebras de linha entre os dígitos da linha digitável
   const regexBancario =
     /\d{5}[\.\s-]?\d{5}[\s]*\d{5}[\.\s-]?\d{6}[\s]*\d{5}[\.\s-]?\d{6}[\s]*\d[\s]*\d{14}/;
   const regexArrecadacao =
@@ -175,8 +176,9 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   }
 
   if (!achado) {
-    const sequencia = limpo.replace(/[^\d\s]/g, "").match(/(?:\d\s*){47,48}/);
-    if (sequencia) achado = decodificarBoleto(sequencia[0]);
+    const apenasDigitos = limpo.replace(/[^\d\s\.]/g, "");
+    const matchSequencia = apenasDigitos.match(/(?:\d[\s\.]*){47,48}/);
+    if (matchSequencia) achado = decodificarBoleto(matchSequencia[0]);
   }
 
   const valorTexto = extrairValorDoTexto(texto);
@@ -194,10 +196,13 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
 export async function extrairDadosDePDF(
   file: File
 ): Promise<DadosBoletoLido | null> {
-  // 1. Tenta ler texto nativo do PDF direto no navegador via pdfjs-dist
+  // 1. Tenta ler direto no navegador usando worker local empacotado
   try {
     const pdfjs = await import("pdfjs-dist");
-    pdfjs.GlobalWorkerOptions.workerSrc = `https://jsdelivr.net{pdfjs.version}/build/pdf.worker.min.mjs`;
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+      "pdfjs-dist/build/pdf.worker.min.mjs",
+      import.meta.url
+    ).toString();
 
     const buffer = await file.arrayBuffer();
     const pdf = await pdfjs.getDocument({ data: buffer }).promise;
@@ -218,7 +223,7 @@ export async function extrairDadosDePDF(
       return dadosTexto;
     }
 
-    // 2. Se o PDF for escaneado (só imagem, sem texto selecionável), renderiza a página 1 e roda OCR/código de barras
+    // 2. Se o PDF for imagem (sem texto), renderiza a página 1 e roda OCR
     const pagina1 = await pdf.getPage(1);
     const viewport = pagina1.getViewport({ scale: 2.2 });
     const canvas = document.createElement("canvas");
@@ -239,7 +244,7 @@ export async function extrairDadosDePDF(
       }
     }
   } catch {
-    // Fallback para a rota de servidor caso o navegador bloqueie o worker
+    // Segue para fallback do servidor
   }
 
   // 3. Fallback: tenta via API do servidor
@@ -255,7 +260,7 @@ export async function extrairDadosDePDF(
       if (json.dados) return json.dados;
     }
   } catch {
-    // Segue para preenchimento manual
+    // Falha silenciosa
   }
 
   return null;
