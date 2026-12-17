@@ -131,6 +131,8 @@ function extrairVencimentoDoTexto(texto: string): string | null {
 
 function extrairValorDoTexto(texto: string): number | null {
   const padroes = [
+    /valor\s+a\s+recolher[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /total\s+da\s+guia[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*[,\.]\d{2})/i,
     /valor\s+total\s+do\s+documento[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
     /valor\s+do\s+documento[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
     /valor\s+cobrado[\s\S]{0,30}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
@@ -139,17 +141,25 @@ function extrairValorDoTexto(texto: string): number | null {
   for (const regex of padroes) {
     const m = texto.match(regex);
     if (m) {
-      const num = Number(m[1].replace(/\./g, "").replace(",", "."));
+      const bruto = m[1].includes(",")
+        ? m[1].replace(/\./g, "").replace(",", ".")
+        : m[1];
+      const num = Number(bruto);
       if (Number.isFinite(num) && num > 0) return Math.round(num * 100) / 100;
     }
   }
   return null;
 }
 
+function extrairPixCopiaECola(texto: string): string {
+  const m = texto.match(/(000201[0-9A-Za-z\.\-\/\*:+@\s]{30,350})/);
+  if (!m) return "";
+  return m[1].replace(/\s+/g, "").trim();
+}
+
 export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   const limpo = normalizarOCR(texto);
 
-  // Busca flexível: aceita pontos, espaços ou quebras de linha entre os dígitos da linha digitável
   const regexBancario =
     /\d{5}[\.\s-]?\d{5}[\s]*\d{5}[\.\s-]?\d{6}[\s]*\d{5}[\.\s-]?\d{6}[\s]*\d[\s]*\d{14}/;
   const regexArrecadacao =
@@ -183,11 +193,12 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
 
   const valorTexto = extrairValorDoTexto(texto);
   const vencimentoTexto = extrairVencimentoDoTexto(texto);
+  const pixTexto = achado?.linhaDigitavel ? "" : extrairPixCopiaECola(texto);
 
-  if (!achado && !valorTexto && !vencimentoTexto) return null;
+  if (!achado && !valorTexto && !vencimentoTexto && !pixTexto) return null;
 
   return {
-    linhaDigitavel: achado?.linhaDigitavel ?? "",
+    linhaDigitavel: achado?.linhaDigitavel || pixTexto,
     valor: achado?.valor ?? valorTexto,
     vencimento: achado?.vencimento ?? vencimentoTexto,
   };
@@ -196,7 +207,6 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
 export async function extrairDadosDePDF(
   file: File
 ): Promise<DadosBoletoLido | null> {
-  // 1. Tenta ler direto no navegador usando worker local empacotado
   try {
     const pdfjs = await import("pdfjs-dist");
     pdfjs.GlobalWorkerOptions.workerSrc = new URL(
@@ -223,7 +233,6 @@ export async function extrairDadosDePDF(
       return dadosTexto;
     }
 
-    // 2. Se o PDF for imagem (sem texto), renderiza a página 1 e roda OCR
     const pagina1 = await pdf.getPage(1);
     const viewport = pagina1.getViewport({ scale: 2.2 });
     const canvas = document.createElement("canvas");
@@ -247,7 +256,6 @@ export async function extrairDadosDePDF(
     // Segue para fallback do servidor
   }
 
-  // 3. Fallback: tenta via API do servidor
   try {
     const formData = new FormData();
     formData.append("file", file);
