@@ -5,6 +5,7 @@ export interface DiaGrade {
   dia: number;
   doMesAtual: boolean;
   fimDeSemana: boolean;
+  feriado?: string;
 }
 
 export type CelulaGrade = DiaGrade;
@@ -36,22 +37,90 @@ export function paraISO(data: Date): string {
   return `${ano}-${mes}-${dia}`;
 }
 
-/** Retorna true se YYYY-MM-DD cair em sábado (6) ou domingo (0) */
-export function ehFimDeSemana(iso: string): boolean {
-  const diaSemana = deISO(iso).getDay();
-  return diaSemana === 0 || diaSemana === 6;
+/** Calcula a data da Páscoa pelo algoritmo gregoriano para obter feriados móveis */
+function pascoaDoAno(ano: number): Date {
+  const a = ano % 19;
+  const b = Math.floor(ano / 100);
+  const c = ano % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31);
+  const dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(ano, mes - 1, dia, 12, 0, 0);
 }
 
-/** Retorna a próxima segunda-feira (ou próximo dia útil) a partir de YYYY-MM-DD */
+function somarDias(base: Date, dias: number): string {
+  const d = new Date(base);
+  d.setDate(d.getDate() + dias);
+  return paraISO(d);
+}
+
+const cacheFeriados = new Map<number, Record<string, string>>();
+
+/** Mapa de feriados (YYYY-MM-DD -> nome) nacionais + RJ / Duque de Caxias */
+export function feriadosDoAno(ano: number): Record<string, string> {
+  const existente = cacheFeriados.get(ano);
+  if (existente) return existente;
+
+  const pascoa = pascoaDoAno(ano);
+  const mapa: Record<string, string> = {
+    // Feriados nacionais fixos
+    [`${ano}-01-01`]: "Confraternização Universal",
+    [`${ano}-04-21`]: "Tiradentes",
+    [`${ano}-05-01`]: "Dia do Trabalho",
+    [`${ano}-09-07`]: "Independência do Brasil",
+    [`${ano}-10-12`]: "Nossa Senhora Aparecida",
+    [`${ano}-11-02`]: "Finados",
+    [`${ano}-11-15`]: "Proclamação da República",
+    [`${ano}-11-20`]: "Consciência Negra",
+    [`${ano}-12-25`]: "Natal",
+
+    // Feriados estaduais/municipais (RJ e Duque de Caxias)
+    [`${ano}-04-23`]: "Dia de São Jorge (RJ)",
+    [`${ano}-06-13`]: "Santo Antônio (Duque de Caxias)",
+
+    // Feriados bancários móveis (baseados na Páscoa)
+    [somarDias(pascoa, -48)]: "Segunda-feira de Carnaval",
+    [somarDias(pascoa, -47)]: "Terça-feira de Carnaval",
+    [somarDias(pascoa, -2)]: "Sexta-Feira Santa",
+    [somarDias(pascoa, 60)]: "Corpus Christi",
+  };
+
+  cacheFeriados.set(ano, mapa);
+  return mapa;
+}
+
+/** Retorna o nome do feriado se YYYY-MM-DD for feriado, ou null */
+export function nomeFeriado(iso: string): string | null {
+  const ano = Number(iso.slice(0, 4));
+  if (!Number.isFinite(ano)) return null;
+  return feriadosDoAno(ano)[iso] ?? null;
+}
+
+export function ehFeriado(iso: string): boolean {
+  return nomeFeriado(iso) !== null;
+}
+
+/** Retorna true se YYYY-MM-DD não for dia útil bancário (sábado, domingo ou feriado) */
+export function ehFimDeSemana(iso: string): boolean {
+  const diaSemana = deISO(iso).getDay();
+  if (diaSemana === 0 || diaSemana === 6) return true;
+  return ehFeriado(iso);
+}
+
+/** Avança dia a dia até encontrar o próximo dia útil bancário (pula Sáb, Dom e feriados) */
 export function proximoDiaUtil(iso: string): string {
   const data = deISO(iso);
-  const diaSemana = data.getDay();
-
-  if (diaSemana === 6) {
-    data.setDate(data.getDate() + 2);
-  } else if (diaSemana === 0) {
+  do {
     data.setDate(data.getDate() + 1);
-  }
+  } while (ehFimDeSemana(paraISO(data)));
 
   return paraISO(data);
 }
@@ -96,18 +165,25 @@ export function gradeDoMes(ano: number, mes: number): DiaGrade[] {
     const d = new Date(dataInicio);
     d.setDate(dataInicio.getDate() + i);
     const iso = paraISO(d);
+    const feriado = nomeFeriado(iso) ?? undefined;
     grade.push({
       iso,
       dia: d.getDate(),
       doMesAtual: d.getMonth() === mes,
-      fimDeSemana: d.getDay() === 0 || d.getDay() === 6,
+      fimDeSemana: d.getDay() === 0 || d.getDay() === 6 || Boolean(feriado),
+      feriado,
     });
   }
 
   return grade;
 }
 
-export type SituacaoBoleto = "pago" | "atrasado" | "hoje" | "fim_de_semana" | "pendente";
+export type SituacaoBoleto =
+  | "pago"
+  | "atrasado"
+  | "hoje"
+  | "fim_de_semana"
+  | "pendente";
 
 /** Classifica a situação visual do boleto com base no status, data prevista e dia de hoje */
 export function situacaoBoleto(
