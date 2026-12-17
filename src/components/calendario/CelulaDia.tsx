@@ -18,21 +18,26 @@ export default function CelulaDia({ dia, resumo, hoje, selecionado }: Props) {
   const pendentes = resumo?.qtdPendentes ?? 0;
 
   const atrasado = pendentes > 0 && dia.iso < hoje;
-  const alertaFimDeSemana = pendentes > 0 && dia.fimDeSemana;
+  const alertaNaoUtil = pendentes > 0 && dia.fimDeSemana;
   const tudoPago = temBoletos && pendentes === 0;
 
   const classeBadge = atrasado
     ? "bg-red-100 text-red-700"
-    : alertaFimDeSemana
+    : alertaNaoUtil
       ? "bg-amber-100 text-amber-800"
       : tudoPago
         ? "bg-emerald-100 text-emerald-700"
         : "bg-slate-200 text-[#1B2B44]";
 
   const dicas: string[] = [];
+  if (dia.feriado) dicas.push(`Feriado: ${dia.feriado}`);
   if (atrasado) dicas.push("Há boletos vencidos neste dia");
-  if (alertaFimDeSemana) {
-    dicas.push("Fim de semana: transfira o pagamento para um dia útil");
+  if (alertaNaoUtil) {
+    dicas.push(
+      dia.feriado
+        ? `Feriado (${dia.feriado}): transfira o pagamento para um dia útil`
+        : "Fim de semana: transfira o pagamento para um dia útil"
+    );
   }
 
   return (
@@ -47,7 +52,7 @@ export default function CelulaDia({ dia, resumo, hoje, selecionado }: Props) {
             ? "bg-slate-50"
             : "bg-white"
           : "bg-slate-50 opacity-60",
-        alertaFimDeSemana && "bg-amber-50",
+        alertaNaoUtil && "bg-amber-50",
         atrasado && "bg-red-50",
         ehHoje && "ring-2 ring-inset ring-[#1B2B44]",
         selecionado && "ring-2 ring-inset ring-sky-600"
@@ -68,10 +73,12 @@ export default function CelulaDia({ dia, resumo, hoje, selecionado }: Props) {
         </span>
 
         <div className="flex gap-0.5">
-          {alertaFimDeSemana && (
+          {alertaNaoUtil && (
             <AlertTriangle
               className="h-4 w-4 text-amber-600"
-              aria-label="Boleto em fim de semana"
+              aria-label={
+                dia.feriado ? `Feriado: ${dia.feriado}` : "Boleto em fim de semana"
+              }
             />
           )}
           {atrasado && (
@@ -82,6 +89,12 @@ export default function CelulaDia({ dia, resumo, hoje, selecionado }: Props) {
           )}
         </div>
       </div>
+
+      {dia.feriado && (
+        <span className="line-clamp-1 rounded bg-amber-100/80 px-1 py-0.5 text-[9px] font-medium text-amber-900 sm:text-[10px]">
+          {dia.feriado}
+        </span>
+      )}
 
       {temBoletos && resumo && (
         <div className="flex flex-col gap-0.5">
@@ -105,9 +118,9 @@ export default function CelulaDia({ dia, resumo, hoje, selecionado }: Props) {
               Vencido
             </span>
           )}
-          {alertaFimDeSemana && !atrasado && (
+          {alertaNaoUtil && !atrasado && (
             <span className="hidden text-[10px] font-bold uppercase text-amber-700 sm:block">
-              Fim de semana
+              {dia.feriado ? "Feriado" : "Fim de semana"}
             </span>
           )}
         </div>
