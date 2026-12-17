@@ -1,9 +1,7 @@
-import { gradeDoMes, hojeISO, mesParam, parseMesParam } from "@/lib/datas";
+import { gradeDoMes, hojeISO, parseMesParam } from "@/lib/datas";
 import { buscarBoletosPeriodo } from "@/lib/queries/boletos";
 import NavegacaoPeriodo from "@/components/calendario/NavegacaoPeriodo";
-import ResumoDoMes from "@/components/calendario/ResumoDoMes";
-import CalendarioMensal from "@/components/calendario/CalendarioMensal";
-import PainelDia from "@/components/boletos/PainelDia";
+import VisaoCalendarioComBusca from "@/components/calendario/VisaoCalendarioComBusca";
 
 interface Props {
   searchParams: Promise<{ mes?: string; dia?: string }>;
@@ -23,10 +21,6 @@ export default async function PaginaCalendario({ searchParams }: Props) {
     grade[grade.length - 1].iso
   );
 
-  const boletosDoDia = diaSelecionado
-    ? boletos.filter((b) => b.data_pagamento_prevista === diaSelecionado)
-    : [];
-
   return (
     <div className="space-y-4">
       <NavegacaoPeriodo ano={ano} mes={mes} hoje={hoje} visao="mensal" />
@@ -37,24 +31,14 @@ export default async function PaginaCalendario({ searchParams }: Props) {
         </p>
       )}
 
-      <ResumoDoMes boletos={boletos} ano={ano} mes={mes} />
-
-      <CalendarioMensal
+      <VisaoCalendarioComBusca
         grade={grade}
         boletos={boletos}
+        ano={ano}
+        mes={mes}
         hoje={hoje}
         diaSelecionado={diaSelecionado}
       />
-
-      {diaSelecionado && (
-        <PainelDia
-          dia={diaSelecionado}
-          boletos={boletosDoDia}
-          hoje={hoje}
-          fecharHref={`/?mes=${mesParam(ano, mes)}`}
-        />
-      )}
     </div>
   );
 }
-
