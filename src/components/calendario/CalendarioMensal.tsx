@@ -58,8 +58,8 @@ export default function CalendarioMensal({
           <AlertCircle className="h-4 w-4 text-red-600" /> Vencido
         </span>
         <span className="flex items-center gap-1.5">
-          <AlertTriangle className="h-4 w-4 text-amber-600" /> Boleto em fim de
-          semana (transferir para dia útil)
+          <AlertTriangle className="h-4 w-4 text-amber-600" /> Fim de semana ou
+          feriado (transferir para dia útil)
         </span>
         <span className="flex items-center gap-1.5">
           <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Tudo pago
