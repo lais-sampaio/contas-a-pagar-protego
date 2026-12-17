@@ -17,11 +17,19 @@ interface Props {
   mes?: number;
 }
 
+type FiltroRelatorio = "todos" | "pendente" | "pago";
+
 const ROTULO_FORMA: Record<string, string> = {
   boleto: "Boleto",
   pix: "Pix",
   cartao: "Cartão",
   dinheiro: "Dinheiro",
+};
+
+const ROTULO_FILTRO: Record<FiltroRelatorio, string> = {
+  todos: "Todos os lançamentos",
+  pendente: "Somente a pagar",
+  pago: "Somente pagos",
 };
 
 function escaparHtml(texto: string): string {
@@ -34,6 +42,7 @@ function escaparHtml(texto: string): string {
 
 export default function ResumoDoMes({ boletos, ano, mes }: Props) {
   const [modalAberto, setModalAberto] = useState(false);
+  const [filtroModal, setFiltroModal] = useState<FiltroRelatorio>("todos");
 
   const prefixo = mes === undefined ? String(ano) : mesParam(ano, mes);
   const periodo = mes === undefined ? "ano" : "mês";
@@ -52,11 +61,26 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
   const pendentes = doPeriodo.filter((b) => b.status === "pendente");
   const pagos = doPeriodo.filter((b) => b.status === "pago");
 
-  function imprimirRelatorio() {
+  const listaModal =
+    filtroModal === "todos"
+      ? doPeriodo
+      : doPeriodo.filter((b) => b.status === filtroModal);
+
+  function abrirComFiltro(filtro: FiltroRelatorio) {
+    setFiltroModal(filtro);
+    setModalAberto(true);
+  }
+
+  function imprimirRelatorio(filtro: FiltroRelatorio = "todos") {
     const janela = window.open("", "_blank", "width=960,height=720");
     if (!janela) return;
 
-    const linhas = doPeriodo
+    const itensImpressao =
+      filtro === "todos"
+        ? doPeriodo
+        : doPeriodo.filter((b) => b.status === filtro);
+
+    const linhas = itensImpressao
       .map((b) => {
         const extra = b as Boleto & { forma_pagamento?: string | null };
         const forma =
@@ -77,13 +101,18 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
 
     const corpoTabela =
       linhas ||
-      `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:18px;">Nenhum lançamento neste período.</td></tr>`;
+      `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:18px;">Nenhum lançamento neste filtro.</td></tr>`;
+
+    const subtitulo =
+      filtro === "todos"
+        ? tituloPeriodo
+        : `${tituloPeriodo} (${ROTULO_FILTRO[filtro]})`;
 
     janela.document.write(`<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
-  <title>Relatório - ${escaparHtml(tituloPeriodo)} | Pagamentos Protego</title>
+  <title>Relatório - ${escaparHtml(subtitulo)} | Pagamentos Protego</title>
   <style>
     body { font-family: Arial, sans-serif; color: #0f172a; margin: 24px; font-size: 12px; }
     .topo { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #1B2B44; padding-bottom: 10px; margin-bottom: 16px; }
@@ -104,14 +133,14 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
   <div class="topo">
     <div>
       <h1>PAGAMENTOS PROTEGO</h1>
-      <p>Relatório de pagamentos — ${escaparHtml(tituloPeriodo)}</p>
+      <p>Relatório de pagamentos — ${escaparHtml(subtitulo)}</p>
     </div>
-    <p>${escaparHtml(pluralBoletos(doPeriodo.length))}</p>
+    <p>${escaparHtml(pluralBoletos(itensImpressao.length))}</p>
   </div>
   <div class="resumo">
-    <div class="card"><small>Total do ${periodo}</small><strong>${escaparHtml(formatarMoeda(soma(doPeriodo)))}</strong></div>
-    <div class="card"><small>A pagar</small><strong>${escaparHtml(formatarMoeda(soma(pendentes)))}</strong></div>
-    <div class="card"><small>Pago</small><strong>${escaparHtml(formatarMoeda(soma(pagos)))}</strong></div>
+    <div class="card"><small>Total exibido</small><strong>${escaparHtml(formatarMoeda(soma(itensImpressao)))}</strong></div>
+    <div class="card"><small>A pagar no ${periodo}</small><strong>${escaparHtml(formatarMoeda(soma(pendentes)))}</strong></div>
+    <div class="card"><small>Pago no ${periodo}</small><strong>${escaparHtml(formatarMoeda(soma(pagos)))}</strong></div>
   </div>
   <table>
     <thead>
@@ -135,8 +164,13 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button
+            type="button"
+            onClick={() => abrirComFiltro("todos")}
+            title="Clique para ver todos os boletos do período"
+            className="flex items-center gap-2.5 rounded-lg px-2 py-1 text-left transition hover:bg-slate-100"
+          >
             <div className="rounded-lg bg-slate-100 p-1.5 text-slate-700">
               <Receipt className="h-4 w-4" />
             </div>
@@ -148,11 +182,16 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
                 {formatarMoeda(soma(doPeriodo))}
               </p>
             </div>
-          </div>
+          </button>
 
           <div className="hidden h-7 w-px bg-slate-200 sm:block" />
 
-          <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => abrirComFiltro("pendente")}
+            title="Clique para ver somente os boletos a pagar"
+            className="flex items-center gap-2.5 rounded-lg px-2 py-1 text-left transition hover:bg-amber-50"
+          >
             <div className="rounded-lg bg-amber-100 p-1.5 text-amber-700">
               <Clock className="h-4 w-4" />
             </div>
@@ -164,11 +203,16 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
                 {formatarMoeda(soma(pendentes))}
               </p>
             </div>
-          </div>
+          </button>
 
           <div className="hidden h-7 w-px bg-slate-200 sm:block" />
 
-          <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => abrirComFiltro("pago")}
+            title="Clique para ver somente os boletos pagos"
+            className="flex items-center gap-2.5 rounded-lg px-2 py-1 text-left transition hover:bg-emerald-50"
+          >
             <div className="rounded-lg bg-emerald-100 p-1.5 text-emerald-700">
               <CheckCircle2 className="h-4 w-4" />
             </div>
@@ -180,13 +224,13 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
                 {formatarMoeda(soma(pagos))}
               </p>
             </div>
-          </div>
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setModalAberto(true)}
+            onClick={() => abrirComFiltro("todos")}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1B2B44] hover:bg-slate-50"
           >
             <Eye className="h-3.5 w-3.5" />
@@ -195,7 +239,7 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
 
           <button
             type="button"
-            onClick={imprimirRelatorio}
+            onClick={() => imprimirRelatorio("todos")}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#131F33]"
           >
             <Printer className="h-3.5 w-3.5" />
@@ -203,27 +247,27 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
           </button>
         </div>
       </div>
-
       {modalAberto && (
         <div
           data-modal
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4"
         >
           <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
               <div>
                 <h3 className="text-base font-bold text-[#1B2B44]">
                   Relatório de pagamentos — {tituloPeriodo}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {pluralBoletos(doPeriodo.length)} • Total:{" "}
-                  {formatarMoeda(soma(doPeriodo))}
+                  {ROTULO_FILTRO[filtroModal]} •{" "}
+                  {pluralBoletos(listaModal.length)} •{" "}
+                  {formatarMoeda(soma(listaModal))}
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={imprimirRelatorio}
+                  onClick={() => imprimirRelatorio(filtroModal)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#131F33]"
                 >
                   <Printer className="h-3.5 w-3.5" />
@@ -240,23 +284,34 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3 text-xs">
-              <div>
-                <span className="text-slate-500">Total do {periodo}: </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2.5 text-xs">
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { id: "todos", label: `Todos (${doPeriodo.length})` },
+                    { id: "pendente", label: `A pagar (${pendentes.length})` },
+                    { id: "pago", label: `Pagos (${pagos.length})` },
+                  ] as const
+                ).map((aba) => (
+                  <button
+                    key={aba.id}
+                    type="button"
+                    onClick={() => setFiltroModal(aba.id)}
+                    className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                      filtroModal === aba.id
+                        ? "bg-[#1B2B44] text-white"
+                        : "bg-white text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {aba.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="text-slate-600">
+                Total exibido:{" "}
                 <strong className="text-slate-900 tabular-nums">
-                  {formatarMoeda(soma(doPeriodo))}
-                </strong>
-              </div>
-              <div>
-                <span className="text-slate-500">A pagar: </span>
-                <strong className="text-amber-700 tabular-nums">
-                  {formatarMoeda(soma(pendentes))}
-                </strong>
-              </div>
-              <div>
-                <span className="text-slate-500">Pago: </span>
-                <strong className="text-emerald-700 tabular-nums">
-                  {formatarMoeda(soma(pagos))}
+                  {formatarMoeda(soma(listaModal))}
                 </strong>
               </div>
             </div>
@@ -276,17 +331,17 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {doPeriodo.length === 0 ? (
+                  {listaModal.length === 0 ? (
                     <tr>
                       <td
                         colSpan={6}
                         className="px-4 py-8 text-center text-slate-500"
                       >
-                        Nenhum lançamento neste período.
+                        Nenhum lançamento neste filtro.
                       </td>
                     </tr>
                   ) : (
-                    doPeriodo.map((b) => {
+                    listaModal.map((b) => {
                       const extra = b as Boleto & {
                         forma_pagamento?: string | null;
                       };
