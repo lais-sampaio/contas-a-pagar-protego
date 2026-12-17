@@ -5,7 +5,7 @@ import type { ResumoDiario } from "@/types/boleto";
 export interface DadosBanner {
   resumo: ResumoDiario;
   primeiroAtrasado: string | null; // dia mais antigo em atraso
-  primeiroFimDeSemana: string | null; // próximo sábado/domingo pendente
+  primeiroFimDeSemana: string | null; // próximo fim de semana ou feriado pendente
   erro: string | null;
 }
 
@@ -39,24 +39,27 @@ export async function buscarResumoDiario(hoje: string): Promise<DadosBanner> {
     };
   }
 
-  const linha = (resumoRes.data ?? {}) as Record<string, unknown>;
-  const resumo: ResumoDiario = {
-    total_a_pagar_hoje: Number(linha.total_a_pagar_hoje ?? 0),
-    qtd_hoje: Number(linha.qtd_hoje ?? 0),
-    qtd_fim_de_semana: Number(linha.qtd_fim_de_semana ?? 0),
-    qtd_atrasados: Number(linha.qtd_atrasados ?? 0),
-    total_atrasado: Number(linha.total_atrasado ?? 0),
-  };
-
   const datas = (pendentesRes.data ?? []).map(
     (linhaBoleto) => linhaBoleto.data_pagamento_prevista as string
   );
 
+  const datasNaoUteisFuturas = datas.filter(
+    (d) => d >= hoje && ehFimDeSemana(d)
+  );
+
+  const linha = (resumoRes.data ?? {}) as Record<string, unknown>;
+  const resumo: ResumoDiario = {
+    total_a_pagar_hoje: Number(linha.total_a_pagar_hoje ?? 0),
+    qtd_hoje: Number(linha.qtd_hoje ?? 0),
+    qtd_fim_de_semana: datasNaoUteisFuturas.length,
+    qtd_atrasados: Number(linha.qtd_atrasados ?? 0),
+    total_atrasado: Number(linha.total_atrasado ?? 0),
+  };
+
   return {
     resumo,
     primeiroAtrasado: datas.find((d) => d < hoje) ?? null,
-    primeiroFimDeSemana:
-      datas.find((d) => d >= hoje && ehFimDeSemana(d)) ?? null,
+    primeiroFimDeSemana: datasNaoUteisFuturas[0] ?? null,
     erro: null,
   };
 }
