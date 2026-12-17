@@ -3,6 +3,7 @@ import { getDay } from "date-fns";
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
   CalendarCheck,
   CheckCircle2,
   type LucideIcon,
@@ -19,26 +20,33 @@ import { buscarResumoDiario } from "@/lib/queries/resumo";
 
 type Tom = "neutro" | "hoje" | "fds" | "atraso";
 
-const TONS: Record<Tom, { caixa: string; icone: string; valor: string }> = {
+const TONS: Record<
+  Tom,
+  { caixa: string; icone: string; valor: string; badge: string }
+> = {
   neutro: {
-    caixa: "border-slate-200 bg-white",
+    caixa: "border-slate-200 bg-white text-slate-900",
     icone: "bg-slate-100 text-slate-500",
     valor: "text-slate-900",
+    badge: "bg-slate-100 text-slate-600",
   },
   hoje: {
-    caixa: "border-emerald-300 bg-emerald-50",
-    icone: "bg-emerald-100 text-emerald-700",
-    valor: "text-emerald-900",
+    caixa: "border-[#1B2B44] bg-[#1B2B44] text-white",
+    icone: "bg-emerald-500/20 text-emerald-300",
+    valor: "text-white",
+    badge: "bg-emerald-500/20 text-emerald-200",
   },
   fds: {
-    caixa: "border-amber-300 bg-amber-50",
-    icone: "bg-amber-100 text-amber-700",
-    valor: "text-amber-900",
+    caixa: "border-amber-300 bg-amber-50/90 text-amber-950",
+    icone: "bg-amber-200/80 text-amber-800",
+    valor: "text-amber-950",
+    badge: "bg-amber-200/80 text-amber-900",
   },
   atraso: {
-    caixa: "border-red-300 bg-red-50",
-    icone: "bg-red-100 text-red-700",
-    valor: "text-red-900",
+    caixa: "border-red-300 bg-red-50/90 text-red-950",
+    icone: "bg-red-200/80 text-red-700",
+    valor: "text-red-950",
+    badge: "bg-red-200/80 text-red-900",
   },
 };
 
@@ -53,29 +61,63 @@ interface CartaoProps {
 
 function Cartao({ href, titulo, valor, detalhe, tom, Icone }: CartaoProps) {
   const t = TONS[tom];
+  const escuro = tom === "hoje";
   const classe = cn(
-    "flex items-center gap-3 rounded-xl border p-4 transition",
+    "group flex items-center justify-between gap-3 rounded-xl border p-4 shadow-sm transition",
     t.caixa,
-    href && "hover:brightness-95"
+    href && "cursor-pointer hover:-translate-y-0.5 hover:shadow-md"
   );
 
   const conteudo = (
     <>
-      <div className={cn("rounded-lg p-2.5", t.icone)}>
-        <Icone className="h-5 w-5" />
+      <div className="flex min-w-0 items-center gap-3">
+        <div className={cn("shrink-0 rounded-xl p-2.5", t.icone)}>
+          <Icone className="h-5 w-5" />
+        </div>
+        <div className="min-w-0">
+          <p
+            className={cn(
+              "truncate text-xs font-medium",
+              escuro ? "text-slate-300" : "text-slate-600"
+            )}
+          >
+            {titulo}
+          </p>
+          <p
+            className={cn(
+              "text-xl font-bold leading-tight tracking-tight tabular-nums",
+              t.valor
+            )}
+          >
+            {valor}
+          </p>
+          <p
+            className={cn(
+              "truncate text-xs",
+              escuro ? "text-slate-300" : "text-slate-600"
+            )}
+          >
+            {detalhe}
+          </p>
+        </div>
       </div>
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-slate-600">{titulo}</p>
-        <p className={cn("text-xl font-bold leading-tight", t.valor)}>
-          {valor}
-        </p>
-        <p className="text-xs text-slate-600">{detalhe}</p>
-      </div>
+
+      {href && (
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition group-hover:translate-x-0.5",
+            t.badge
+          )}
+        >
+          Abrir
+          <ArrowRight className="h-3 w-3" />
+        </span>
+      )}
     </>
   );
 
   return href ? (
-    <Link href={href} className={classe}>
+    <Link href={href} scroll={false} className={classe}>
       {conteudo}
     </Link>
   ) : (
@@ -111,8 +153,8 @@ export default async function BannerResumoDiario() {
           {nomeDiaSemana(getDay(deISO(hoje)))}, {formatarDataBR(hoje)}
         </span>
         {tudoEmDia && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">
-            <CheckCircle2 className="h-3 w-3" /> Tudo em dia
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+            <CheckCircle2 className="h-3.5 w-3.5" /> Tudo em dia
           </span>
         )}
       </div>
@@ -132,8 +174,12 @@ export default async function BannerResumoDiario() {
         />
 
         <Cartao
-          href={resumo.qtd_fim_de_semana > 0 ? primeiroFimDeSemana : null}
-          titulo="Fim de semana ou feriado aguardando transferência"
+          href={
+            resumo.qtd_fim_de_semana > 0 && primeiroFimDeSemana
+              ? linkDia(primeiroFimDeSemana)
+              : null
+          }
+          titulo="Fim de semana ou feriado aguardando"
           valor={pluralBoletos(resumo.qtd_fim_de_semana)}
           detalhe={
             resumo.qtd_fim_de_semana > 0
@@ -145,7 +191,11 @@ export default async function BannerResumoDiario() {
         />
 
         <Cartao
-          href={resumo.qtd_atrasados > 0 ? primeiroAtrasado : null}
+          href={
+            resumo.qtd_atrasados > 0 && primeiroAtrasado
+              ? linkDia(primeiroAtrasado)
+              : null
+          }
           titulo="Boletos em atraso"
           valor={pluralBoletos(resumo.qtd_atrasados)}
           detalhe={
