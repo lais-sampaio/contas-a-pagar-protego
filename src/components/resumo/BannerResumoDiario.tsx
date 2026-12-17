@@ -133,12 +133,12 @@ export default async function BannerResumoDiario() {
 
         <Cartao
           href={resumo.qtd_fim_de_semana > 0 ? primeiroFimDeSemana : null}
-          titulo="Fim de semana aguardando transferência"
+          titulo="Fim de semana ou feriado aguardando transferência"
           valor={pluralBoletos(resumo.qtd_fim_de_semana)}
           detalhe={
             resumo.qtd_fim_de_semana > 0
               ? "Clique para transferir para dia útil"
-              : "Nenhum boleto em sábado ou domingo"
+              : "Nenhum boleto em fim de semana ou feriado"
           }
           tom={resumo.qtd_fim_de_semana > 0 ? "fds" : "neutro"}
           Icone={AlertTriangle}
