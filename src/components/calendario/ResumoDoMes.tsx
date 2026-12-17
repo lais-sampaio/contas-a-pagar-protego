@@ -14,7 +14,7 @@ import type { Boleto } from "@/types/boleto";
 interface Props {
   boletos: Boleto[];
   ano: number;
-  mes?: number; // sem mês = ano inteiro
+  mes?: number;
 }
 
 const ROTULO_FORMA: Record<string, string> = {
@@ -51,6 +51,7 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
 
   const pendentes = doPeriodo.filter((b) => b.status === "pendente");
   const pagos = doPeriodo.filter((b) => b.status === "pago");
+
   function imprimirRelatorio() {
     const janela = window.open("", "_blank", "width=960,height=720");
     if (!janela) return;
@@ -131,60 +132,64 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
     janela.focus();
     setTimeout(() => janela.print(), 250);
   }
-  const cartoes = [
-    {
-      titulo: `Total do ${periodo}`,
-      valor: soma(doPeriodo),
-      detalhe: pluralBoletos(doPeriodo.length),
-      Icone: Receipt,
-      cor: "text-slate-700 bg-slate-100",
-    },
-    {
-      titulo: "A pagar",
-      valor: soma(pendentes),
-      detalhe: pluralBoletos(pendentes.length),
-      Icone: Clock,
-      cor: "text-amber-700 bg-amber-100",
-    },
-    {
-      titulo: "Pago",
-      valor: soma(pagos),
-      detalhe: pluralBoletos(pagos.length),
-      Icone: CheckCircle2,
-      cor: "text-emerald-700 bg-emerald-100",
-    },
-  ];
-
   return (
     <>
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-3">
-          {cartoes.map(({ titulo, valor, detalhe, Icone, cor }) => (
-            <div
-              key={titulo}
-              className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4"
-            >
-              <div className={`rounded-lg p-2 ${cor}`}>
-                <Icone className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-xs font-medium text-slate-500">{titulo}</p>
-                <p className="text-lg font-semibold text-slate-900">
-                  {formatarMoeda(valor)}
-                </p>
-                <p className="text-xs text-slate-500">{detalhe}</p>
-              </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <div className="flex items-center gap-2.5">
+            <div className="rounded-lg bg-slate-100 p-1.5 text-slate-700">
+              <Receipt className="h-4 w-4" />
             </div>
-          ))}
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">
+                Total do {periodo} ({pluralBoletos(doPeriodo.length)})
+              </p>
+              <p className="text-sm font-bold text-slate-900 tabular-nums">
+                {formatarMoeda(soma(doPeriodo))}
+              </p>
+            </div>
+          </div>
+
+          <div className="hidden h-7 w-px bg-slate-200 sm:block" />
+
+          <div className="flex items-center gap-2.5">
+            <div className="rounded-lg bg-amber-100 p-1.5 text-amber-700">
+              <Clock className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">
+                A pagar ({pluralBoletos(pendentes.length)})
+              </p>
+              <p className="text-sm font-bold text-amber-700 tabular-nums">
+                {formatarMoeda(soma(pendentes))}
+              </p>
+            </div>
+          </div>
+
+          <div className="hidden h-7 w-px bg-slate-200 sm:block" />
+
+          <div className="flex items-center gap-2.5">
+            <div className="rounded-lg bg-emerald-100 p-1.5 text-emerald-700">
+              <CheckCircle2 className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">
+                Pago ({pluralBoletos(pagos.length)})
+              </p>
+              <p className="text-sm font-bold text-emerald-700 tabular-nums">
+                {formatarMoeda(soma(pagos))}
+              </p>
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setModalAberto(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1B2B44] hover:bg-slate-50"
           >
-            <Eye className="h-4 w-4" />
+            <Eye className="h-3.5 w-3.5" />
             Ver relatório do {periodo}
           </button>
 
@@ -193,7 +198,7 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
             onClick={imprimirRelatorio}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#131F33]"
           >
-            <Printer className="h-4 w-4" />
+            <Printer className="h-3.5 w-3.5" />
             Imprimir relatório do {periodo}
           </button>
         </div>
@@ -238,19 +243,19 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
             <div className="grid grid-cols-3 gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3 text-xs">
               <div>
                 <span className="text-slate-500">Total do {periodo}: </span>
-                <strong className="text-slate-900">
+                <strong className="text-slate-900 tabular-nums">
                   {formatarMoeda(soma(doPeriodo))}
                 </strong>
               </div>
               <div>
                 <span className="text-slate-500">A pagar: </span>
-                <strong className="text-amber-700">
+                <strong className="text-amber-700 tabular-nums">
                   {formatarMoeda(soma(pendentes))}
                 </strong>
               </div>
               <div>
                 <span className="text-slate-500">Pago: </span>
-                <strong className="text-emerald-700">
+                <strong className="text-emerald-700 tabular-nums">
                   {formatarMoeda(soma(pagos))}
                 </strong>
               </div>
@@ -316,7 +321,7 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
                               {pago ? "Pago" : "A pagar"}
                             </span>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold text-slate-900">
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold text-slate-900 tabular-nums">
                             {formatarMoeda(b.valor)}
                           </td>
                         </tr>
@@ -332,4 +337,3 @@ export default function ResumoDoMes({ boletos, ano, mes }: Props) {
     </>
   );
 }
-
