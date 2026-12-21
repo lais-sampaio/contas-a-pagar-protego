@@ -27,8 +27,9 @@ function montarTextoBoleto(b: Boleto): string {
 }
 
 function abrirWhatsappTexto(texto: string) {
-  const url = `https://whatsapp.com{encodeURIComponent(texto)}`;
-  window.open(url, "_blank", "noopener,noreferrer");
+  const codificado = encodeURIComponent(texto);
+  // Abre direto o aplicativo do WhatsApp instalado no Windows / Mac / Celular
+  window.location.href = `whatsapp://send?text=${codificado}`;
 }
 
 export async function compartilharBoletoWhatsapp(b: Boleto): Promise<void> {
