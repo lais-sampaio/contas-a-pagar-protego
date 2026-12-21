@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { transferirDiaParaDiaUtil } from "@/lib/actions/boletos";
-import { compartilharResumoDiaWhatsapp } from "@/lib/compartilharWhatsapp";
+import { compartilharTodosPdfsWhatsapp } from "@/lib/compartilharWhatsapp";
 import {
   deISO,
   ehFimDeSemana,
@@ -42,6 +42,7 @@ interface Props {
 export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
   const router = useRouter();
   const [ocupado, setOcupado] = useState(false);
+  const [compartilhandoZap, setCompartilhandoZap] = useState(false);
   const [baixandoTipo, setBaixandoTipo] = useState<
     "boleto" | "comprovante" | null
   >(null);
@@ -117,6 +118,23 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
       );
     } finally {
       setBaixandoTipo(null);
+    }
+  }
+
+  async function enviarPdfsWhatsapp() {
+    setErro(null);
+    setCompartilhandoZap(true);
+    try {
+      const res = await compartilharTodosPdfsWhatsapp(dia, ordenados);
+      if (!res.ok) setErro(res.erro);
+    } catch (e) {
+      setErro(
+        e instanceof Error
+          ? e.message
+          : "Erro ao preparar os PDFs para WhatsApp."
+      );
+    } finally {
+      setCompartilhandoZap(false);
     }
   }
   return (
@@ -214,14 +232,19 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
             </div>
           )}
 
-          {ordenados.length > 0 && (
+          {qtdBoletos > 0 && (
             <button
               type="button"
-              onClick={() => compartilharResumoDiaWhatsapp(dia, ordenados)}
-              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+              disabled={compartilhandoZap}
+              onClick={() => void enviarPdfsWhatsapp()}
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
             >
-              <Share2 className="h-3.5 w-3.5" />
-              Enviar resumo do dia no WhatsApp
+              {compartilhandoZap ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5" />
+              )}
+              Enviar todos os PDFs ({qtdBoletos}) no WhatsApp
             </button>
           )}
         </header>
