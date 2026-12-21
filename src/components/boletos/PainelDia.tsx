@@ -11,10 +11,17 @@ import {
   Download,
   Loader2,
   Plus,
+  Share2,
   X,
 } from "lucide-react";
 import { transferirDiaParaDiaUtil } from "@/lib/actions/boletos";
-import { deISO, ehFimDeSemana, proximoDiaUtil } from "@/lib/datas";
+import { compartilharResumoDiaWhatsapp } from "@/lib/compartilharWhatsapp";
+import {
+  deISO,
+  ehFimDeSemana,
+  nomeFeriado,
+  proximoDiaUtil,
+} from "@/lib/datas";
 import {
   formatarDataBR,
   formatarMoeda,
@@ -75,7 +82,8 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
     Math.round(lista.reduce((acc, b) => acc + b.valor, 0) * 100) / 100;
 
   const ehHoje = dia === hoje;
-  const alertaFimDeSemana =
+  const feriadoDoDia = nomeFeriado(dia);
+  const alertaNaoUtil =
     ehFimDeSemana(dia) && pendentes.length > 0 && dia >= hoje;
   const alertaVencido = pendentes.length > 0 && dia < hoje;
 
@@ -129,11 +137,16 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
               <h2 className="text-lg font-semibold text-slate-900">
                 {nomeDiaSemana(getDay(deISO(dia)))}
               </h2>
-              <p className="flex items-center gap-2 text-sm text-slate-600">
+              <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
                 {formatarDataBR(dia)}
                 {ehHoje && (
                   <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-[#1B2B44]">
                     Hoje
+                  </span>
+                )}
+                {feriadoDoDia && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                    Feriado: {feriadoDoDia}
                   </span>
                 )}
               </p>
@@ -200,17 +213,31 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
               </button>
             </div>
           )}
+
+          {ordenados.length > 0 && (
+            <button
+              type="button"
+              onClick={() => compartilharResumoDiaWhatsapp(dia, ordenados)}
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Enviar resumo do dia no WhatsApp
+            </button>
+          )}
         </header>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
-          {alertaFimDeSemana && (
+          {alertaNaoUtil && (
             <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
               <p className="flex items-start gap-2 text-sm text-amber-900">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                 <span>
                   {pluralBoletos(pendentes.length)} pendente
-                  {pendentes.length === 1 ? "" : "s"} em fim de semana,
-                  aguardando transferência.
+                  {pendentes.length === 1 ? "" : "s"} em{" "}
+                  {feriadoDoDia
+                    ? `feriado (${feriadoDoDia})`
+                    : "fim de semana"}
+                  , aguardando transferência.
                 </span>
               </p>
               <button
