@@ -16,6 +16,7 @@ import {
   Loader2,
   Paperclip,
   Pencil,
+  Share2,
   Trash2,
   Undo2,
 } from "lucide-react";
@@ -29,9 +30,11 @@ import {
   transferirParaDiaUtil,
   type ResultadoAcao,
 } from "@/lib/actions/boletos";
+import { compartilharBoletoWhatsapp } from "@/lib/compartilharWhatsapp";
 import {
   deISO,
   ehFimDeSemana,
+  nomeFeriado,
   proximoDiaUtil,
   situacaoBoleto,
 } from "@/lib/datas";
@@ -103,9 +106,10 @@ export default function CardBoleto({ boleto, hoje }: Props) {
   const situacao = situacaoBoleto(boleto, hoje);
   const pago = situacao === "pago";
   const atrasado = situacao === "atrasado";
-  const fimDeSemana = ehFimDeSemana(boleto.data_pagamento_prevista);
-  const fdsPendente = !pago && fimDeSemana;
-  const podeUmClique = fdsPendente && boleto.data_pagamento_prevista >= hoje;
+  const feriadoNome = nomeFeriado(boleto.data_pagamento_prevista);
+  const diaNaoUtil = ehFimDeSemana(boleto.data_pagamento_prevista);
+  const naoUtilPendente = !pago && diaNaoUtil;
+  const podeUmClique = naoUtilPendente && boleto.data_pagamento_prevista >= hoje;
   const proximoUtil = proximoDiaUtil(boleto.data_pagamento_prevista);
   const foiTransferido =
     boleto.data_pagamento_prevista !== boleto.data_vencimento;
@@ -205,6 +209,20 @@ export default function CardBoleto({ boleto, hoje }: Props) {
     }
   }
 
+  async function compartilhar() {
+    setErro(null);
+    setOcupado("compartilhar");
+    try {
+      await compartilharBoletoWhatsapp(boleto);
+    } catch (e) {
+      setErro(
+        e instanceof Error ? e.message : "Não foi possível compartilhar."
+      );
+    } finally {
+      setOcupado(null);
+    }
+  }
+
   async function confirmarExclusao() {
     await executar("excluir", () => excluirBoleto(boleto.id));
     setModalExcluir(false);
@@ -220,7 +238,7 @@ export default function CardBoleto({ boleto, hoje }: Props) {
         "rounded-xl border bg-white p-4 shadow-sm",
         atrasado
           ? "border-red-300"
-          : fdsPendente
+          : naoUtilPendente
             ? "border-amber-300"
             : "border-slate-200"
       )}
@@ -261,9 +279,10 @@ export default function CardBoleto({ boleto, hoje }: Props) {
         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
           {ROTULO_FORMA[formaAtual]}
         </span>
-        {fdsPendente && (
+        {naoUtilPendente && (
           <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-            <AlertTriangle className="h-3 w-3" /> Fim de semana
+            <AlertTriangle className="h-3 w-3" />{" "}
+            {feriadoNome ? `Feriado (${feriadoNome})` : "Fim de semana"}
           </span>
         )}
       </div>
@@ -377,6 +396,20 @@ export default function CardBoleto({ boleto, hoje }: Props) {
             Desfazer pagamento
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => void compartilhar()}
+          disabled={ocupado !== null}
+          className={`${botaoBase} border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}
+        >
+          {ocupado === "compartilhar" ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Share2 className="h-4 w-4" />
+          )}
+          WhatsApp
+        </button>
 
         <button
           type="button"
