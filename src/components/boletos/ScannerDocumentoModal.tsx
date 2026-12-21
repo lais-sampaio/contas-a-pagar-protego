@@ -12,6 +12,8 @@ interface Props {
   aberto: boolean;
   onFechar: () => void;
   onConcluir: (pdfFile: File, imagemRecortada: File) => void;
+  titulo?: string;
+  prefixoArquivo?: string;
 }
 
 const CANTOS_INICIAIS: Ponto[] = [
@@ -25,6 +27,8 @@ export default function ScannerDocumentoModal({
   aberto,
   onFechar,
   onConcluir,
+  titulo = "Escanear Documento (PDF HD)",
+  prefixoArquivo = "documento-escaneado",
 }: Props) {
   const [imagemUrl, setImagemUrl] = useState<string | null>(null);
   const [cantos, setCantos] = useState<Ponto[]>(CANTOS_INICIAIS);
@@ -112,7 +116,6 @@ export default function ScannerDocumentoModal({
       const larguraMedia = (larguraTop + larguraBot) / 2;
       const alturaMedia = (alturaLeft + alturaRight) / 2;
 
-      // Resolução 300 DPI (padrão scanner profissional A4: até 3200px)
       const maxDim = 3200;
       const escala = Math.min(2.5, maxDim / Math.max(larguraMedia, alturaMedia));
       const destW = Math.round(larguraMedia * escala);
@@ -125,7 +128,6 @@ export default function ScannerDocumentoModal({
       srcCtx.drawImage(img, 0, 0);
       const srcData = srcCtx.getImageData(0, 0, img.width, img.height);
 
-      // 1. Recorte em perspectiva em alta resolução (sem lavar cores)
       const rawCanvas = document.createElement("canvas");
       rawCanvas.width = destW;
       rawCanvas.height = destH;
@@ -180,8 +182,6 @@ export default function ScannerDocumentoModal({
         }
       }
       rawCtx.putImageData(rawData, 0, 0);
-
-      // 2. Mapa de iluminação local (igual HP Smart: remove sombra sem apagar texto fino)
       const gridW = 32;
       const gridH = 44;
       const bgCanvas = document.createElement("canvas");
@@ -213,13 +213,11 @@ export default function ScannerDocumentoModal({
       const d = outData.data;
       const o = ocrData.data;
 
-      // 3. Normalização pelo papel local + nitidez (Unsharp Mask)
       const stride = destW * 4;
       for (let y = 0; y < destH; y++) {
         for (let x = 0; x < destW; x++) {
           const i = y * stride + x * 4;
 
-          // Nitidez nas bordas das letras
           let r = rArr[i];
           let g = rArr[i + 1];
           let b = rArr[i + 2];
@@ -239,7 +237,6 @@ export default function ScannerDocumentoModal({
             b = b + (b - mediaB) * sharp;
           }
 
-          // Divide cada canal pelo branco local daquela região da folha
           const bgR = Math.max(115, bgData[i]);
           const bgG = Math.max(115, bgData[i + 1]);
           const bgB = Math.max(115, bgData[i + 2]);
@@ -248,7 +245,6 @@ export default function ScannerDocumentoModal({
           let ng = (g / bgG) * 255;
           let nb = (b / bgB) * 255;
 
-          // Curva suave: branco do papel fica limpo sem afinar letras pretas
           const curva = (v: number) => {
             if (v > 234) return 255;
             const c = (v - 128) * 1.16 + 124;
@@ -294,7 +290,7 @@ export default function ScannerDocumentoModal({
       );
       const imgParaLeitura = new File(
         [ocrBlob || new Blob()],
-        "boleto-leitura.jpg",
+        `${prefixoArquivo}-leitura.jpg`,
         { type: "image/jpeg" }
       );
 
@@ -320,7 +316,7 @@ export default function ScannerDocumentoModal({
       pdf.addImage(jpegDataUrl, "JPEG", posX, posY, finalW, finalH);
 
       const pdfBlob = pdf.output("blob");
-      const nomeArquivo = `boleto-escaneado-${Date.now()}.pdf`;
+      const nomeArquivo = `${prefixoArquivo}-${Date.now()}.pdf`;
       const pdfFile = new File([pdfBlob], nomeArquivo, {
         type: "application/pdf",
       });
@@ -346,7 +342,7 @@ export default function ScannerDocumentoModal({
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <div className="flex items-center gap-2 font-semibold text-slate-900">
             <Camera className="h-5 w-5 text-[#1B2B44]" />
-            <span>Escanear Boleto (PDF HD)</span>
+            <span>{titulo}</span>
           </div>
           <button
             type="button"
@@ -365,7 +361,7 @@ export default function ScannerDocumentoModal({
               </div>
               <div className="space-y-1">
                 <p className="font-medium text-slate-900">
-                  Tire uma foto do boleto na mesa
+                  Tire uma foto do documento na mesa
                 </p>
                 <p className="text-xs text-slate-500">
                   Na próxima tela você puxa os 4 cantos para recortar as bordas e
@@ -413,7 +409,7 @@ export default function ScannerDocumentoModal({
               >
                 <img
                   src={imagemUrl}
-                  alt="Boleto para recorte"
+                  alt="Documento para recorte"
                   draggable={false}
                   className="block max-h-[56vh] w-full object-contain"
                 />
