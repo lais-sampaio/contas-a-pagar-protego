@@ -1,7 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useMemo } from 'react';
 import { Search, X } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
 import { DiaGrade } from '@/lib/datas';
@@ -25,21 +24,14 @@ export default function VisaoCalendarioComBusca({
   hoje,
   diaSelecionado,
 }: VisaoCalendarioComBuscaProps) {
-  const router = useRouter();
   const [termoBusca, setTermoBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState<'todos' | 'pendentes' | 'pagos'>('todos');
-  const [diaAtivo, setDiaAtivo] = useState<string | null>(diaSelecionado || hoje);
 
-  useEffect(() => {
-    if (diaSelecionado) {
-      setDiaAtivo(diaSelecionado);
-    }
-  }, [diaSelecionado]);
+  const mesParam = `${ano}-${String(mes + 1).padStart(2, '0')}`;
 
   const boletosDoMes = useMemo(() => {
-    const prefixoMes = `${ano}-${String(mes + 1).padStart(2, '0')}`;
-    return boletos.filter((b) => b.data_pagamento_prevista.startsWith(prefixoMes));
-  }, [boletos, ano, mes]);
+    return boletos.filter((b) => b.data_pagamento_prevista.startsWith(mesParam));
+  }, [boletos, mesParam]);
 
   const boletosFiltrados = useMemo(() => {
     const termo = termoBusca.trim().toLowerCase();
@@ -65,16 +57,10 @@ export default function VisaoCalendarioComBusca({
     });
   }, [boletos, termoBusca, filtroStatus]);
 
-  const boletosDoDiaAtivo = useMemo(() => {
-    if (!diaAtivo) return [];
-    return boletos.filter((b) => b.data_pagamento_prevista === diaAtivo);
-  }, [boletos, diaAtivo]);
-
-  const handleSelecionarDia = (iso: string) => {
-    setDiaAtivo(iso);
-    const mesParam = `${ano}-${String(mes + 1).padStart(2, '0')}`;
-    router.replace(`/?mes=${mesParam}&dia=${iso}`, { scroll: false });
-  };
+  const boletosDoDiaSelecionado = useMemo(() => {
+    if (!diaSelecionado) return [];
+    return boletos.filter((b) => b.data_pagamento_prevista === diaSelecionado);
+  }, [boletos, diaSelecionado]);
 
   const temFiltroAtivo = termoBusca.trim().length > 0 || filtroStatus !== 'todos';
 
@@ -157,29 +143,21 @@ export default function VisaoCalendarioComBusca({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className={diaAtivo ? 'lg:col-span-8' : 'lg:col-span-12'}>
-          <CalendarioMensal
-            grade={grade}
-            boletos={boletosFiltrados}
-            ano={ano}
-            mes={mes}
-            hoje={hoje}
-            diaSelecionado={diaAtivo}
-            onSelecionarDia={handleSelecionarDia}
-          />
-        </div>
+      <CalendarioMensal
+        grade={grade}
+        boletos={boletosFiltrados}
+        hoje={hoje}
+        diaSelecionado={diaSelecionado}
+      />
 
-        {diaAtivo && (
-          <div className="lg:col-span-4">
-            <PainelDia
-              dataISO={diaAtivo}
-              boletos={boletosDoDiaAtivo}
-              onFechar={() => setDiaAtivo(null)}
-            />
-          </div>
-        )}
-      </div>
+      {diaSelecionado && (
+        <PainelDia
+          dia={diaSelecionado}
+          boletos={boletosDoDiaSelecionado}
+          hoje={hoje}
+          fecharHref={`/?mes=${mesParam}`}
+        />
+      )}
     </div>
   );
 }
