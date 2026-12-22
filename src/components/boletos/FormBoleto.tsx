@@ -667,6 +667,7 @@ export function FormBoleto({
           />
         </div>
       </div>
+
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1">
           Observações
@@ -786,5 +787,5 @@ export function FormBoleto({
     </form>
   );
 }
-export default ResumoDoMes;
 
+export default FormBoleto;
