@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { Search, X } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
 import { DiaGrade } from '@/lib/datas';
 import CalendarioMensal from './CalendarioMensal';
+import PainelDia from '@/components/boletos/PainelDia';
 
 interface VisaoCalendarioComBuscaProps {
   grade: DiaGrade[];
@@ -23,8 +25,16 @@ export default function VisaoCalendarioComBusca({
   hoje,
   diaSelecionado,
 }: VisaoCalendarioComBuscaProps) {
+  const router = useRouter();
   const [termoBusca, setTermoBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState<'todos' | 'pendentes' | 'pagos'>('todos');
+  const [diaAtivo, setDiaAtivo] = useState<string | null>(diaSelecionado || hoje);
+
+  useEffect(() => {
+    if (diaSelecionado) {
+      setDiaAtivo(diaSelecionado);
+    }
+  }, [diaSelecionado]);
 
   const boletosDoMes = useMemo(() => {
     const prefixoMes = `${ano}-${String(mes + 1).padStart(2, '0')}`;
@@ -54,6 +64,17 @@ export default function VisaoCalendarioComBusca({
       );
     });
   }, [boletos, termoBusca, filtroStatus]);
+
+  const boletosDoDiaAtivo = useMemo(() => {
+    if (!diaAtivo) return [];
+    return boletos.filter((b) => b.data_pagamento_prevista === diaAtivo);
+  }, [boletos, diaAtivo]);
+
+  const handleSelecionarDia = (iso: string) => {
+    setDiaAtivo(iso);
+    const mesParam = `${ano}-${String(mes + 1).padStart(2, '0')}`;
+    router.replace(`/?mes=${mesParam}&dia=${iso}`, { scroll: false });
+  };
 
   const temFiltroAtivo = termoBusca.trim().length > 0 || filtroStatus !== 'todos';
 
@@ -136,14 +157,29 @@ export default function VisaoCalendarioComBusca({
         </div>
       )}
 
-      <CalendarioMensal
-        grade={grade}
-        boletos={boletosFiltrados}
-        ano={ano}
-        mes={mes}
-        hoje={hoje}
-        diaSelecionado={diaSelecionado}
-      />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className={diaAtivo ? 'lg:col-span-8' : 'lg:col-span-12'}>
+          <CalendarioMensal
+            grade={grade}
+            boletos={boletosFiltrados}
+            ano={ano}
+            mes={mes}
+            hoje={hoje}
+            diaSelecionado={diaAtivo}
+            onSelecionarDia={handleSelecionarDia}
+          />
+        </div>
+
+        {diaAtivo && (
+          <div className="lg:col-span-4">
+            <PainelDia
+              dataISO={diaAtivo}
+              boletos={boletosDoDiaAtivo}
+              onFechar={() => setDiaAtivo(null)}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
