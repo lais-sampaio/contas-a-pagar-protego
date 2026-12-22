@@ -16,15 +16,14 @@ import {
   Loader2,
   AlertTriangle,
   Share2,
-  Car,
 } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
 import { formatarMoeda } from '@/lib/formatadores';
-import { formatarDataBR, verificarStatusVisual } from '@/lib/datas';
+import { formatarData, calcularStatusVisual } from '@/lib/datas';
 import { desfazerPagamento, excluirBoleto, duplicarParaProximoMes } from '@/lib/actions/boletos';
 import { ModalPagamento } from './ModalPagamento';
 import { ModalTransferir } from './ModalTransferir';
-import { Modal } from '@/components/ui/Modal';
+import Modal from '@/components/ui/Modal';
 import { FormBoleto } from './FormBoleto';
 
 interface CardBoletoProps {
@@ -33,7 +32,7 @@ interface CardBoletoProps {
 
 export function CardBoleto({ boleto }: CardBoletoProps) {
   const router = useRouter();
-  const statusVisual = verificarStatusVisual(boleto);
+  const statusVisual = calcularStatusVisual(boleto);
 
   const [modalPagamentoAberto, setModalPagamentoAberto] = useState(false);
   const [modalTransferirAberto, setModalTransferirAberto] = useState(false);
@@ -53,7 +52,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            Pago {boleto.data_pagamento ? `em ${formatarDataBR(boleto.data_pagamento)}` : ''}
+            Pago {boleto.data_pagamento ? `em ${formatarData(boleto.data_pagamento)}` : ''}
           </span>
         );
       case 'atrasado':
@@ -153,7 +152,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
 
     const statusTexto =
       boleto.status === 'pago'
-        ? `✅ Pago${boleto.data_pagamento ? ` em ${formatarDataBR(boleto.data_pagamento)}` : ''}`
+        ? `✅ Pago${boleto.data_pagamento ? ` em ${formatarData(boleto.data_pagamento)}` : ''}`
         : statusVisual === 'atrasado'
           ? '🚨 Atrasado'
           : '⏳ Pendente';
@@ -162,9 +161,9 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
       `*Conta - ${boleto.fornecedor}*`,
       boleto.veiculo_placa ? `🚗 Veículo/Placa: *${boleto.veiculo_placa}*` : null,
       boleto.descricao ? `📝 ${boleto.descricao}` : null,
-      `💰 Valor: *${formatarMoeda(Number(boleto.valor))}*`,
-      `📅 Vencimento: ${formatarDataBR(boleto.data_vencimento)}`,
-      foiTransferido ? `🔄 Previsão de pagamento: ${formatarDataBR(boleto.data_prevista_pagamento)}` : null,
+      `💰 Valor: *${Number(boleto.valor) === 0 ? 'Em aberto' : formatarMoeda(Number(boleto.valor))}*`,
+      `📅 Vencimento: ${formatarData(boleto.data_vencimento)}`,
+      foiTransferido ? `🔄 Previsão de pagamento: ${formatarData(boleto.data_prevista_pagamento)}` : null,
       `📌 Status: ${statusTexto}`,
       boleto.codigo_barras ? `🔢 Código de barras:\n${boleto.codigo_barras}` : null,
     ].filter(Boolean);
@@ -246,7 +245,6 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
       <div
         className={`bg-white rounded-xl border border-slate-200 ${bordaLateral()} p-4 shadow-sm hover:shadow-md transition space-y-3`}
       >
-        {/* Linha superior: Pago a, Veículo/Placa, Status e Valor */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -254,8 +252,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
               {badgeStatus()}
               {boleto.veiculo_placa && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-sky-50 text-sky-800 border border-sky-200">
-                  <Car className="w-3 h-3 text-sky-600 shrink-0" />
-                  {boleto.veiculo_placa}
+                  🚗 {boleto.veiculo_placa}
                 </span>
               )}
               {boleto.categoria && (
@@ -269,7 +266,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
             )}
           </div>
 
-                    <div className="text-right shrink-0">
+          <div className="text-right shrink-0">
             {Number(boleto.valor) === 0 ? (
               <span className="inline-block px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">
                 Valor em aberto
@@ -282,21 +279,19 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
           </div>
         </div>
 
-        {/* Datas */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2">
           <span>
-            Vencimento: <strong className="text-slate-800">{formatarDataBR(boleto.data_vencimento)}</strong>
+            Vencimento: <strong className="text-slate-800">{formatarData(boleto.data_vencimento)}</strong>
           </span>
 
           {foiTransferido && (
             <span className="text-indigo-700 font-medium">
               • Previsão de pagamento:{' '}
-              <strong>{formatarDataBR(boleto.data_prevista_pagamento)}</strong>
+              <strong>{formatarData(boleto.data_prevista_pagamento)}</strong>
             </span>
           )}
         </div>
 
-        {/* Código de barras (se existir) */}
         {boleto.codigo_barras && (
           <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5">
             <span className="text-xs font-mono text-slate-700 truncate">
@@ -322,14 +317,12 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
           </div>
         )}
 
-        {/* Observações */}
         {boleto.observacoes && (
           <p className="text-xs text-slate-600 bg-amber-50/60 border border-amber-100 rounded-lg px-3 py-2 whitespace-pre-line">
             {boleto.observacoes}
           </p>
         )}
 
-        {/* Links de Anexos (Boleto e Comprovante) */}
         {(boleto.arquivo_path || boleto.comprovante_path) && (
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             {boleto.arquivo_path && (
@@ -361,7 +354,6 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
         {erroAcao && (
           <p className="text-xs text-red-600 bg-red-50 px-3 py-1.5 rounded-lg">{erroAcao}</p>
         )}
-        {/* Barra de Ações */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
           <div className="flex flex-wrap items-center gap-1.5">
             {boleto.status !== 'pago' ? (
@@ -401,7 +393,6 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
             )}
           </div>
 
-          {/* Ações secundárias */}
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -453,21 +444,18 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
         </div>
       </div>
 
-      {/* Modal Dar Baixa / Pagamento */}
       <ModalPagamento
         boleto={boleto}
         aberto={modalPagamentoAberto}
         onFechar={() => setModalPagamentoAberto(false)}
       />
 
-      {/* Modal Transferir Data */}
       <ModalTransferir
         boleto={boleto}
         aberto={modalTransferirAberto}
         onFechar={() => setModalTransferirAberto(false)}
       />
 
-      {/* Modal Editar Conta */}
       <Modal
         aberto={modalEditarAberto}
         onFechar={() => setModalEditarAberto(false)}
@@ -484,7 +472,6 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
         />
       </Modal>
 
-      {/* Modal Confirmar Exclusão */}
       <Modal
         aberto={modalExcluirAberto}
         onFechar={() => setModalExcluirAberto(false)}
