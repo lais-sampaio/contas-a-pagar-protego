@@ -59,6 +59,7 @@ export async function criarBoleto(
   revalidatePath('/ano');
   return { sucesso: true, id: data.id };
 }
+
 export async function criarBoletosRecorrentes(
   dados: BoletoFormData,
   quantidadeMeses: number
@@ -105,7 +106,6 @@ export async function criarBoletosRecorrentes(
   revalidatePath('/ano');
   return { sucesso: true };
 }
-
 export async function atualizarBoleto(
   id: string,
   dados: Partial<BoletoFormData>
@@ -147,6 +147,7 @@ export async function atualizarBoleto(
   revalidatePath('/ano');
   return { sucesso: true };
 }
+
 export async function marcarComoPago(
   id: string,
   dataPagamento: string,
@@ -207,7 +208,7 @@ export async function desfazerPagamento(boleto: Boleto): Promise<{ sucesso: bool
   return { sucesso: true };
 }
 
-export async function transferirDataPagamento(
+export async function transferirData(
   id: string,
   novaDataPrevista: string,
   observacaoAdicional?: string
