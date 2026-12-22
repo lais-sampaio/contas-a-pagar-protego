@@ -11,7 +11,19 @@ function limparTexto(valor?: string | null) {
   return limpo.length > 0 ? limpo : null;
 }
 
-export async function criarBoleto(dados: BoletoFormData): Promise<{ sucesso: boolean; erro?: string; id?: string }> {
+function avancarMesesISO(dataISO: string, mesesParaAdicionar: number): string {
+  const [ano, mes, dia] = dataISO.split('-').map(Number);
+  const data = new Date(ano, mes - 1 + mesesParaAdicionar, 1);
+  const ultimoDia = new Date(data.getFullYear(), data.getMonth() + 1, 0).getDate();
+  const diaAjustado = Math.min(dia, ultimoDia);
+  const mm = String(data.getMonth() + 1).padStart(2, '0');
+  const dd = String(diaAjustado).padStart(2, '0');
+  return `${data.getFullYear()}-${mm}-${dd}`;
+}
+
+export async function criarBoleto(
+  dados: BoletoFormData
+): Promise<{ sucesso: boolean; erro?: string; id?: string }> {
   const supabase = await createClient();
 
   const { data, error } = await supabase
@@ -46,6 +58,52 @@ export async function criarBoleto(dados: BoletoFormData): Promise<{ sucesso: boo
   revalidatePath('/');
   revalidatePath('/ano');
   return { sucesso: true, id: data.id };
+}
+export async function criarBoletosRecorrentes(
+  dados: BoletoFormData,
+  quantidadeMeses: number
+): Promise<{ sucesso: boolean; erro?: string }> {
+  const supabase = await createClient();
+  const totalMeses = Math.max(1, Math.min(60, quantidadeMeses));
+
+  const registros = [];
+  for (let i = 0; i < totalMeses; i++) {
+    const ehPrimeiro = i === 0;
+    const vencimentoMes = avancarMesesISO(dados.data_vencimento, i);
+    const previstaBase = dados.data_prevista_pagamento || dados.data_vencimento;
+    const previstaMes = avancarMesesISO(previstaBase, i);
+
+    registros.push({
+      fornecedor: dados.fornecedor.trim(),
+      veiculo_placa: limparTexto(dados.veiculo_placa),
+      descricao: limparTexto(dados.descricao),
+      valor: dados.valor,
+      data_vencimento: vencimentoMes,
+      data_prevista_pagamento: previstaMes,
+      codigo_barras: ehPrimeiro ? limparTexto(dados.codigo_barras) : null,
+      categoria: limparTexto(dados.categoria),
+      observacoes: limparTexto(dados.observacoes),
+      status: ehPrimeiro && dados.status === 'pago' ? 'pago' : 'pendente',
+      data_pagamento: ehPrimeiro && dados.status === 'pago' ? dados.data_pagamento || null : null,
+      arquivo_path: ehPrimeiro ? dados.arquivo_path || null : null,
+      arquivo_nome: ehPrimeiro ? dados.arquivo_nome || null : null,
+      arquivo_tipo: ehPrimeiro ? dados.arquivo_tipo || null : null,
+      comprovante_path: ehPrimeiro ? dados.comprovante_path || null : null,
+      comprovante_nome: ehPrimeiro ? dados.comprovante_nome || null : null,
+      comprovante_tipo: ehPrimeiro ? dados.comprovante_tipo || null : null,
+    });
+  }
+
+  const { error } = await supabase.from('boletos').insert(registros);
+
+  if (error) {
+    console.error('Erro ao criar boletos recorrentes:', error);
+    return { sucesso: false, erro: 'Não foi possível gerar as contas recorrentes. Tente novamente.' };
+  }
+
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { sucesso: true };
 }
 
 export async function atualizarBoleto(
@@ -89,7 +147,6 @@ export async function atualizarBoleto(
   revalidatePath('/ano');
   return { sucesso: true };
 }
-
 export async function marcarComoPago(
   id: string,
   dataPagamento: string,
@@ -213,23 +270,13 @@ export async function excluirBoleto(boleto: Boleto): Promise<{ sucesso: boolean;
 export async function duplicarParaProximoMes(boleto: Boleto): Promise<{ sucesso: boolean; erro?: string }> {
   const supabase = await createClient();
 
-  const somarUmMes = (dataISO: string) => {
-    const [ano, mes, dia] = dataISO.split('-').map(Number);
-    const data = new Date(ano, mes, 1); // próximo mês (mes já é 1-based, então Date(ano, mes, 1) avança 1 mês)
-    const ultimoDia = new Date(data.getFullYear(), data.getMonth() + 1, 0).getDate();
-    const diaAjustado = Math.min(dia, ultimoDia);
-    const mm = String(data.getMonth() + 1).padStart(2, '0');
-    const dd = String(diaAjustado).padStart(2, '0');
-    return `${data.getFullYear()}-${mm}-${dd}`;
-  };
-
   const { error } = await supabase.from('boletos').insert({
     fornecedor: boleto.fornecedor,
     veiculo_placa: boleto.veiculo_placa || null,
     descricao: boleto.descricao,
     valor: boleto.valor,
-    data_vencimento: somarUmMes(boleto.data_vencimento),
-    data_prevista_pagamento: somarUmMes(boleto.data_prevista_pagamento),
+    data_vencimento: avancarMesesISO(boleto.data_vencimento, 1),
+    data_prevista_pagamento: avancarMesesISO(boleto.data_prevista_pagamento, 1),
     codigo_barras: null,
     categoria: boleto.categoria,
     observacoes: boleto.observacoes,
