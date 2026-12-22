@@ -451,69 +451,78 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
           </div>
         </div>
       </div>
-      <ModalPagamento
-        boleto={boleto}
-        aberto={modalPagamentoAberto}
-        onFechar={() => setModalPagamentoAberto(false)}
-      />
-
-      <ModalTransferir
-        boleto={boleto}
-        aberto={modalTransferirAberto}
-        onFechar={() => setModalTransferirAberto(false)}
-      />
-
-      <Modal
-        aberto={modalEditarAberto}
-        onFechar={() => setModalEditarAberto(false)}
-        titulo="Editar Conta"
-        largura="lg"
-      >
-        <FormBoleto
-          boletoInicial={boleto}
-          onSucesso={() => {
-            setModalEditarAberto(false);
-            router.refresh();
-          }}
-          onCancelar={() => setModalEditarAberto(false)}
+            {modalPagamentoAberto && (
+        <ModalPagamento
+          boleto={boleto}
+          aberto={true}
+          onFechar={() => setModalPagamentoAberto(false)}
         />
-      </Modal>
+      )}
 
-      <Modal
-        aberto={modalExcluirAberto}
-        onFechar={() => setModalExcluirAberto(false)}
-        titulo="Excluir Conta"
-        largura="sm"
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-slate-600">
-            Tem certeza que deseja excluir a conta de{' '}
-            <strong className="text-slate-900">{boleto.fornecedor}</strong> no valor de{' '}
-            <strong className="text-slate-900">{formatarMoeda(Number(boleto.valor))}</strong>?
-            Esta ação não pode ser desfeita.
-          </p>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setModalExcluirAberto(false)}
-              className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={handleExcluir}
-              disabled={processandoAcao === 'excluir'}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl"
-            >
-              {processandoAcao === 'excluir' && <Loader2 className="w-4 h-4 animate-spin" />}
-              Excluir
-            </button>
+      {modalTransferirAberto && (
+        <ModalTransferir
+          boleto={boleto}
+          aberto={true}
+          onFechar={() => setModalTransferirAberto(false)}
+        />
+      )}
+
+      {modalEditarAberto && (
+        <Modal
+          aberto={true}
+          onFechar={() => setModalEditarAberto(false)}
+          titulo="Editar Conta"
+          largura="lg"
+        >
+          <FormBoleto
+            boletoInicial={boleto}
+            onSucesso={() => {
+              setModalEditarAberto(false);
+              router.refresh();
+            }}
+            onCancelar={() => setModalEditarAberto(false)}
+          />
+        </Modal>
+      )}
+
+      {modalExcluirAberto && (
+        <Modal
+          aberto={true}
+          onFechar={() => setModalExcluirAberto(false)}
+          titulo="Excluir Conta"
+          largura="sm"
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              Tem certeza que deseja excluir a conta de{' '}
+              <strong className="text-slate-900">{boleto.fornecedor}</strong> no valor de{' '}
+              <strong className="text-slate-900">{formatarMoeda(Number(boleto.valor))}</strong>?
+              Esta ação não pode ser desfeita.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalExcluirAberto(false)}
+                className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleExcluir}
+                disabled={processandoAcao === 'excluir'}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl"
+              >
+                {processandoAcao === 'excluir' && <Loader2 className="w-4 h-4 animate-spin" />}
+                Excluir
+              </button>
+            </div>
           </div>
-        </div>
-      </Modal>
+        </Modal>
+      )}
     </>
   );
 }
 
 export default CardBoleto;
+
