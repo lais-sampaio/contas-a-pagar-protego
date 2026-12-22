@@ -23,7 +23,7 @@ function avancarMesesISO(dataISO: string, mesesParaAdicionar: number): string {
 
 export async function criarBoleto(
   dados: BoletoFormData
-): Promise<{ sucesso: boolean; erro?: string; id?: string }> {
+): Promise<{ ok: boolean; sucesso: boolean; erro?: string; id?: string }> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -54,18 +54,18 @@ export async function criarBoleto(
 
   if (error) {
     console.error('Erro ao criar boleto:', error);
-    return { sucesso: false, erro: 'Não foi possível salvar a conta. Tente novamente.' };
+    return { ok: false, sucesso: false, erro: 'Não foi possível salvar a conta. Tente novamente.' };
   }
 
   revalidatePath('/');
   revalidatePath('/ano');
-  return { sucesso: true, id: data.id };
+  return { ok: true, sucesso: true, id: data.id };
 }
 
 export async function criarBoletosRecorrentes(
   dados: BoletoFormData,
   quantidadeMeses: number
-): Promise<{ sucesso: boolean; erro?: string }> {
+): Promise<{ ok: boolean; sucesso: boolean; erro?: string }> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -103,17 +103,17 @@ export async function criarBoletosRecorrentes(
 
   if (error) {
     console.error('Erro ao criar boletos recorrentes:', error);
-    return { sucesso: false, erro: 'Não foi possível gerar as contas recorrentes. Tente novamente.' };
+    return { ok: false, sucesso: false, erro: 'Não foi possível gerar as contas recorrentes. Tente novamente.' };
   }
 
   revalidatePath('/');
   revalidatePath('/ano');
-  return { sucesso: true };
+  return { ok: true, sucesso: true };
 }
 export async function atualizarBoleto(
   id: string,
   dados: Partial<BoletoFormData>
-): Promise<{ sucesso: boolean; erro?: string }> {
+): Promise<{ ok: boolean; sucesso: boolean; erro?: string }> {
   const supabase = await createClient();
 
   const payload: Record<string, unknown> = {
@@ -142,19 +142,19 @@ export async function atualizarBoleto(
 
   if (error) {
     console.error('Erro ao atualizar boleto:', error);
-    return { sucesso: false, erro: 'Não foi possível atualizar os dados.' };
+    return { ok: false, sucesso: false, erro: 'Não foi possível atualizar os dados.' };
   }
 
   revalidatePath('/');
   revalidatePath('/ano');
-  return { sucesso: true };
+  return { ok: true, sucesso: true };
 }
 
 export async function marcarComoPago(
   id: string,
   dataPagamento: string,
-  comprovante?: { path: string; nome: string }
-): Promise<{ sucesso: boolean; erro?: string }> {
+  comprovante?: { path: string; nome: string } | null
+): Promise<{ ok: boolean; sucesso: boolean; erro?: string }> {
   const supabase = await createClient();
 
   const payload: Record<string, unknown> = {
@@ -172,15 +172,17 @@ export async function marcarComoPago(
 
   if (error) {
     console.error('Erro ao marcar como pago:', error);
-    return { sucesso: false, erro: 'Não foi possível registrar o pagamento.' };
+    return { ok: false, sucesso: false, erro: 'Não foi possível registrar o pagamento.' };
   }
 
   revalidatePath('/');
   revalidatePath('/ano');
-  return { sucesso: true };
+  return { ok: true, sucesso: true };
 }
 
-export async function desfazerPagamento(boleto: Boleto): Promise<{ sucesso: boolean; erro?: string }> {
+export async function desfazerPagamento(
+  boleto: Boleto
+): Promise<{ ok: boolean; sucesso: boolean; erro?: string }> {
   const supabase = await createClient();
 
   if (boleto.comprovante_path) {
@@ -200,19 +202,19 @@ export async function desfazerPagamento(boleto: Boleto): Promise<{ sucesso: bool
 
   if (error) {
     console.error('Erro ao desfazer pagamento:', error);
-    return { sucesso: false, erro: 'Não foi possível desfazer o pagamento.' };
+    return { ok: false, sucesso: false, erro: 'Não foi possível desfazer o pagamento.' };
   }
 
   revalidatePath('/');
   revalidatePath('/ano');
-  return { sucesso: true };
+  return { ok: true, sucesso: true };
 }
 
 export async function transferirData(
   id: string,
   novaDataPrevista: string,
   observacaoAdicional?: string
-): Promise<{ sucesso: boolean; erro?: string }> {
+): Promise<{ ok: boolean; sucesso: boolean; erro?: string }> {
   const supabase = await createClient();
 
   const { data: atual } = await supabase
@@ -238,60 +240,14 @@ export async function transferirData(
 
   if (error) {
     console.error('Erro ao transferir data:', error);
-    return { sucesso: false, erro: 'Não foi possível transferir a data.' };
+    return { ok: false, sucesso: false, erro: 'Não foi possível transferir a data.' };
   }
 
   revalidatePath('/');
   revalidatePath('/ano');
-  return { sucesso: true };
+  return { ok: true, sucesso: true };
 }
 
-export async function excluirBoleto(boleto: Boleto): Promise<{ sucesso: boolean; erro?: string }> {
-  const supabase = await createClient();
-
-  const caminhos = [boleto.boleto_path, boleto.comprovante_path].filter(Boolean) as string[];
-  if (caminhos.length > 0) {
-    await supabase.storage.from(BUCKET).remove(caminhos);
-  }
-
-  const { error } = await supabase.from('boletos').delete().eq('id', boleto.id);
-
-  if (error) {
-    console.error('Erro ao excluir boleto:', error);
-    return { sucesso: false, erro: 'Não foi possível excluir a conta.' };
-  }
-
-  revalidatePath('/');
-  revalidatePath('/ano');
-  return { sucesso: true };
-}
-
-export async function duplicarParaProximoMes(boleto: Boleto): Promise<{ sucesso: boolean; erro?: string }> {
-  const supabase = await createClient();
-
-  const { error } = await supabase.from('boletos').insert({
-    user_id: boleto.user_id,
-    fornecedor: boleto.fornecedor,
-    veiculo_placa: boleto.veiculo_placa || null,
-    descricao: boleto.descricao,
-    valor: boleto.valor,
-    data_vencimento: avancarMesesISO(boleto.data_vencimento, 1),
-    data_pagamento_prevista: avancarMesesISO(boleto.data_pagamento_prevista, 1),
-    codigo_barras: null,
-    categoria: boleto.categoria,
-    observacoes: boleto.observacoes,
-    status: 'pendente',
-  });
-
-  if (error) {
-    console.error('Erro ao duplicar boleto:', error);
-    return { sucesso: false, erro: 'Não foi possível duplicar para o próximo mês.' };
-  }
-
-  revalidatePath('/');
-  revalidatePath('/ano');
-  return { sucesso: true };
-}
 export async function transferirDiaParaDiaUtil(
   diaISO: string
 ): Promise<{ ok: true } | { ok: false; erro: string }> {
@@ -316,4 +272,55 @@ export async function transferirDiaParaDiaUtil(
   revalidatePath('/');
   revalidatePath('/ano');
   return { ok: true };
+}
+
+export async function excluirBoleto(
+  boleto: Boleto
+): Promise<{ ok: boolean; sucesso: boolean; erro?: string }> {
+  const supabase = await createClient();
+
+  const caminhos = [boleto.boleto_path, boleto.comprovante_path].filter(Boolean) as string[];
+  if (caminhos.length > 0) {
+    await supabase.storage.from(BUCKET).remove(caminhos);
+  }
+
+  const { error } = await supabase.from('boletos').delete().eq('id', boleto.id);
+
+  if (error) {
+    console.error('Erro ao excluir boleto:', error);
+    return { ok: false, sucesso: false, erro: 'Não foi possível excluir a conta.' };
+  }
+
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { ok: true, sucesso: true };
+}
+
+export async function duplicarParaProximoMes(
+  boleto: Boleto
+): Promise<{ ok: boolean; sucesso: boolean; erro?: string }> {
+  const supabase = await createClient();
+
+  const { error } = await supabase.from('boletos').insert({
+    user_id: boleto.user_id,
+    fornecedor: boleto.fornecedor,
+    veiculo_placa: boleto.veiculo_placa || null,
+    descricao: boleto.descricao,
+    valor: boleto.valor,
+    data_vencimento: avancarMesesISO(boleto.data_vencimento, 1),
+    data_pagamento_prevista: avancarMesesISO(boleto.data_pagamento_prevista, 1),
+    codigo_barras: null,
+    categoria: boleto.categoria,
+    observacoes: boleto.observacoes,
+    status: 'pendente',
+  });
+
+  if (error) {
+    console.error('Erro ao duplicar boleto:', error);
+    return { ok: false, sucesso: false, erro: 'Não foi possível duplicar para o próximo mês.' };
+  }
+
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { ok: true, sucesso: true };
 }
