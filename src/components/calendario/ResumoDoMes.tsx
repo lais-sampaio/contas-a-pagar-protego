@@ -381,8 +381,14 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
-                            {formatarMoeda(Number(b.valor))}
+                                                    <td className="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
+                            {Number(b.valor) === 0 ? (
+                              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800">
+                                Em aberto
+                              </span>
+                            ) : (
+                              formatarMoeda(Number(b.valor))
+                            )}
                           </td>
                         </tr>
                       );
