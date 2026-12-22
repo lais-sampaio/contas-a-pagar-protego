@@ -413,6 +413,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
           </div>
         )}
       </div>
+
       <Modal
         aberto={Boolean(boletoSelecionado)}
         onFechar={() => setBoletoSelecionado(null)}
