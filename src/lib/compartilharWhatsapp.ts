@@ -1,193 +1,147 @@
-import { PDFDocument } from "pdf-lib";
-import { BUCKET } from "@/lib/constantes";
-import { formatarDataBR, formatarMoeda } from "@/lib/formatadores";
-import { createClient } from "@/lib/supabase/client";
-import type { Boleto } from "@/types/boleto";
+import { Boleto } from '@/types/boleto';
+import { formatarMoeda } from './formatadores';
+import { formatarDataBR, verificarStatusVisual } from './datas';
+import { juntarPdfs } from './juntarPdfs';
 
-const ROTULO_FORMA: Record<string, string> = {
-  boleto: "Boleto",
-  pix: "Pix",
-  cartao: "Cartão",
-  dinheiro: "Dinheiro",
-};
+export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]): string {
+  const totalGeral = boletos.reduce((acc, b) => acc + Number(b.valor), 0);
+  const totalPendente = boletos
+    .filter((b) => b.status !== 'pago')
+    .reduce((acc, b) => acc + Number(b.valor), 0);
+  const totalPago = boletos
+    .filter((b) => b.status === 'pago')
+    .reduce((acc, b) => acc + Number(b.valor), 0);
 
-function nomeLimpoPDF(b: Boleto): string {
-  const base = [b.fornecedor, b.descricao]
-    .filter(Boolean)
-    .join(" - ")
-    .replace(/[\\/:*?"<>|]+/g, "")
-    .trim();
-  return `${base || "boleto-protego"}.pdf`;
-}
-
-function montarTextoBoleto(b: Boleto): string {
-  const forma =
-    ROTULO_FORMA[(b.forma_pagamento ?? "boleto").toLowerCase()] ?? "Boleto";
-  const linhas = [
-    `*PAGAMENTO PROTEGO*`,
-    `• *Descrição:* ${b.descricao}`,
+  const linhas: string[] = [
+    `*${titulo}*`,
+    `📊 Total: *${formatarMoeda(totalGeral)}* (${boletos.length} ${boletos.length === 1 ? 'conta' : 'contas'})`,
   ];
-  if (b.fornecedor) linhas.push(`• *Fornecedor:* ${b.fornecedor}`);
-  linhas.push(`• *Valor:* ${formatarMoeda(b.valor)}`);
-  linhas.push(`• *Vencimento:* ${formatarDataBR(b.data_pagamento_prevista)}`);
-  linhas.push(`• *Forma:* ${forma}`);
-  if (b.codigo_barras) {
-    linhas.push(`• *Código / Linha digitável:*`);
-    linhas.push(b.codigo_barras);
+
+  if (totalPendente > 0 && totalPago > 0) {
+    linhas.push(`⏳ A pagar: *${formatarMoeda(totalPendente)}* | ✅ Pago: *${formatarMoeda(totalPago)}*`);
   }
-  return linhas.join("\n");
-}
 
-function abrirWhatsappApp(texto: string) {
-  window.location.href = `whatsapp://send?text=${encodeURIComponent(texto)}`;
-}
+  linhas.push('');
 
-function dispararDownloadBlob(blob: Blob, nomeArquivo: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = nomeArquivo;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-}
+  boletos.forEach((b, index) => {
+    const statusVisual = verificarStatusVisual(b);
+    const icone =
+      b.status === 'pago'
+        ? '✅'
+        : statusVisual === 'atrasado'
+          ? '🚨'
+          : '⏳';
 
-async function enviarBlobWhatsapp(
-  blob: Blob,
-  nomeArquivo: string,
-  texto: string
-): Promise<void> {
-  const file = new File([blob], nomeArquivo, {
-    type: blob.type || "application/pdf",
+    const detalheStatus =
+      b.status === 'pago'
+        ? `Pago${b.data_pagamento ? ` em ${formatarDataBR(b.data_pagamento)}` : ''}`
+        : statusVisual === 'atrasado'
+          ? 'Atrasado'
+          : `Venc. ${formatarDataBR(b.data_vencimento)}`;
+
+    const carroTexto = b.veiculo_placa ? ` [${b.veiculo_placa}]` : '';
+    const descTexto = b.descricao ? ` (${b.descricao})` : '';
+
+    linhas.push(
+      `${index + 1}. ${icone} *${b.fornecedor}*${carroTexto}${descTexto} — *${formatarMoeda(Number(b.valor))}* (${detalheStatus})`
+    );
   });
 
-  if (
-    typeof navigator !== "undefined" &&
-    typeof navigator.share === "function" &&
-    typeof navigator.canShare === "function" &&
-    navigator.canShare({ files: [file] })
-  ) {
-    try {
-      await navigator.share({
-        files: [file],
-        title: nomeArquivo,
-        text: texto,
-      });
-      return;
-    } catch (e) {
-      if (e instanceof Error && e.name === "AbortError") return;
-    }
-  }
-
-  dispararDownloadBlob(blob, nomeArquivo);
-  abrirWhatsappApp(texto);
+  return linhas.join('\n');
 }
 
-export async function compartilharBoletoWhatsapp(b: Boleto): Promise<void> {
-  const texto = montarTextoBoleto(b);
-
-  if (b.boleto_path) {
-    const resp = await fetch(`/api/boletos/${b.id}/arquivo?tipo=boleto`);
-    if (resp.ok) {
-      const blob = await resp.blob();
-      await enviarBlobWhatsapp(blob, nomeLimpoPDF(b), texto);
-      return;
-    }
-  }
-
-  abrirWhatsappApp(texto);
-}
-
-export async function compartilharTodosPdfsWhatsapp(
-  dia: string,
+export async function compartilharListaComAnexos(
+  titulo: string,
   boletos: Boleto[]
-): Promise<{ ok: true } | { ok: false; erro: string }> {
-  const comAnexo = boletos.filter((b) => Boolean(b.boleto_path));
-  if (comAnexo.length === 0) {
-    return {
-      ok: false,
-      erro: "Nenhum boleto deste dia possui PDF ou nota anexada.",
-    };
-  }
+): Promise<{ erro?: string }> {
+  const textoMensagem = formatarListaBoletosWhatsapp(titulo, boletos);
 
-  const supabase = createClient();
-  const pdfFinal = await PDFDocument.create();
-  let adicionados = 0;
+  try {
+    const arquivosParaJuntar: File[] = [];
 
-  for (const boleto of comAnexo) {
-    const caminho = boleto.boleto_path;
-    if (!caminho) continue;
-
-    const { data, error } = await supabase.storage
-      .from(BUCKET)
-      .download(caminho);
-
-    if (error || !data) continue;
-
-    const bytes = await data.arrayBuffer();
-    const lower = caminho.toLowerCase();
-
-    if (lower.endsWith(".pdf") || data.type === "application/pdf") {
-      const docOrigem = await PDFDocument.load(bytes);
-      const paginas = await pdfFinal.copyPages(
-        docOrigem,
-        docOrigem.getPageIndices()
-      );
-      for (const pagina of paginas) {
-        pdfFinal.addPage(pagina);
+    for (const boleto of boletos) {
+      if (boleto.arquivo_path) {
+        try {
+          const resp = await fetch(`/api/boletos/${boleto.id}/arquivo?tipo=boleto`);
+          if (resp.ok) {
+            const blob = await resp.blob();
+            const nome = (boleto.arquivo_nome || `boleto-${boleto.fornecedor}.pdf`).replace(
+              /[^\w.\-() ]+/g,
+              '_'
+            );
+            arquivosParaJuntar.push(new File([blob], nome, { type: blob.type || 'application/pdf' }));
+          }
+        } catch {
+          // Ignora falha individual de anexo para não travar o restante
+        }
       }
-      adicionados++;
-    } else if (
-      lower.endsWith(".jpg") ||
-      lower.endsWith(".jpeg") ||
-      lower.endsWith(".png") ||
-      data.type.startsWith("image/")
-    ) {
-      const imagem =
-        lower.endsWith(".png") || data.type === "image/png"
-          ? await pdfFinal.embedPng(bytes)
-          : await pdfFinal.embedJpg(bytes);
 
-      const pageW = 595.28;
-      const pageH = 841.89;
-      const margem = 20;
-      const ratio = Math.min(
-        (pageW - margem * 2) / imagem.width,
-        (pageH - margem * 2) / imagem.height
-      );
-      const w = imagem.width * ratio;
-      const h = imagem.height * ratio;
-
-      const pagina = pdfFinal.addPage([pageW, pageH]);
-      pagina.drawImage(imagem, {
-        x: (pageW - w) / 2,
-        y: (pageH - h) / 2,
-        width: w,
-        height: h,
-      });
-      adicionados++;
+      if (boleto.comprovante_path) {
+        try {
+          const resp = await fetch(`/api/boletos/${boleto.id}/arquivo?tipo=comprovante`);
+          if (resp.ok) {
+            const blob = await resp.blob();
+            const nome = (
+              boleto.comprovante_nome || `comprovante-${boleto.fornecedor}.pdf`
+            ).replace(/[^\w.\-() ]+/g, '_');
+            arquivosParaJuntar.push(new File([blob], nome, { type: blob.type || 'application/pdf' }));
+          }
+        } catch {
+          // Ignora falha individual
+        }
+      }
     }
+
+    let arquivoUnificado: File | null = null;
+    if (arquivosParaJuntar.length > 0) {
+      const nomePdfUnico = `${titulo.replace(/[^\w\- ]+/g, '').trim() || 'Contas'}.pdf`;
+      arquivoUnificado = await juntarPdfs(arquivosParaJuntar, nomePdfUnico);
+    }
+
+    if (
+      arquivoUnificado &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      (!navigator.canShare || navigator.canShare({ files: [arquivoUnificado] }))
+    ) {
+      try {
+        await navigator.share({
+          files: [arquivoUnificado],
+          title: titulo,
+          text: textoMensagem,
+        });
+        return {};
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          return {};
+        }
+      }
+    }
+
+    const origem = typeof window !== 'undefined' ? window.location.origin : '';
+    const linksAnexos: string[] = [];
+
+    if (origem) {
+      boletos.forEach((b) => {
+        if (b.arquivo_path) {
+          linksAnexos.push(`📎 Boleto (${b.fornecedor}): ${origem}/api/boletos/${b.id}/arquivo?tipo=boleto`);
+        }
+        if (b.comprovante_path) {
+          linksAnexos.push(
+            `🧾 Comprovante (${b.fornecedor}): ${origem}/api/boletos/${b.id}/arquivo?tipo=comprovante`
+          );
+        }
+      });
+    }
+
+    const mensagemFinal =
+      linksAnexos.length > 0 ? `${textoMensagem}\n\n${linksAnexos.join('\n')}` : textoMensagem;
+
+    const urlWhatsapp = `https://wa.me{encodeURIComponent(mensagemFinal)}`;
+    window.open(urlWhatsapp, '_blank', 'noopener,noreferrer');
+    return {};
+  } catch (err) {
+    console.error('Erro ao compartilhar lista no WhatsApp:', err);
+    return { erro: 'Não foi possível preparar o compartilhamento.' };
   }
-
-  if (adicionados === 0) {
-    return {
-      ok: false,
-      erro: "Não foi possível carregar os PDFs anexados deste dia.",
-    };
-  }
-
-  const pdfBytes = await pdfFinal.save();
-  const blob = new Blob([pdfBytes as BlobPart], { type: "application/pdf" });
-  const total =
-    Math.round(comAnexo.reduce((acc, b) => acc + b.valor, 0) * 100) / 100;
-
-  const texto = [
-    `*BOLETOS PROTEGO — ${formatarDataBR(dia)}*`,
-    `• *Quantidade:* ${adicionados} ${adicionados === 1 ? "boleto" : "boletos"} em PDF único`,
-    `• *Total:* ${formatarMoeda(total)}`,
-  ].join("\n");
-
-  await enviarBlobWhatsapp(blob, `boletos-protego-${dia}.pdf`, texto);
-  return { ok: true };
 }
