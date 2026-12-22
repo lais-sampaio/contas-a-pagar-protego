@@ -1,680 +1,517 @@
-"use client";
+'use client';
 
-import { useRef, useState } from "react";
-import { differenceInCalendarDays } from "date-fns";
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
-  AlertCircle,
-  AlertTriangle,
-  ArrowRightLeft,
-  CalendarClock,
-  Camera,
-  Check,
   CheckCircle2,
-  Copy,
-  Download,
-  Eye,
-  Loader2,
-  Paperclip,
+  CalendarClock,
   Pencil,
-  Share2,
   Trash2,
+  Copy,
+  Check,
+  FileText,
+  Receipt,
   Undo2,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import { TIPOS_PERMITIDOS } from "@/lib/constantes";
-import {
-  anexarArquivo,
-  desfazerPagamento,
-  editarBoleto,
-  excluirBoleto,
-  transferirParaDiaUtil,
-  type ResultadoAcao,
-} from "@/lib/actions/boletos";
-import { compartilharBoletoWhatsapp } from "@/lib/compartilharWhatsapp";
-import {
-  deISO,
-  ehFimDeSemana,
-  nomeFeriado,
-  proximoDiaUtil,
-  situacaoBoleto,
-} from "@/lib/datas";
-import { formatarDataBR, formatarMoeda, parseMoeda } from "@/lib/formatadores";
-import {
-  enviarArquivo,
-  removerArquivoEnviado,
-  type ArquivoEnviado,
-} from "@/lib/storage";
-import type { Boleto, FormaPagamento } from "@/types/boleto";
-import Modal from "@/components/ui/Modal";
-import ModalPagamento from "@/components/boletos/ModalPagamento";
-import ModalTransferir from "@/components/boletos/ModalTransferir";
-import ScannerDocumentoModal from "@/components/boletos/ScannerDocumentoModal";
+  CopyPlus,
+  Loader2,
+  AlertTriangle,
+  Share2,
+  Car,
+} from 'lucide-react';
+import { Boleto } from '@/types/boleto';
+import { formatarMoeda } from '@/lib/formatadores';
+import { formatarDataBR, verificarStatusVisual } from '@/lib/datas';
+import { desfazerPagamento, excluirBoleto, duplicarParaProximoMes } from '@/lib/actions/boletos';
+import { ModalPagamento } from './ModalPagamento';
+import { ModalTransferir } from './ModalTransferir';
+import { Modal } from '@/components/ui/Modal';
+import { FormBoleto } from './FormBoleto';
 
-interface Props {
+interface CardBoletoProps {
   boleto: Boleto;
-  hoje: string;
 }
 
-const ROTULO_FORMA: Record<FormaPagamento, string> = {
-  boleto: "Boleto",
-  pix: "Pix",
-  cartao: "Cartão",
-  dinheiro: "Dinheiro",
-};
+export function CardBoleto({ boleto }: CardBoletoProps) {
+  const router = useRouter();
+  const statusVisual = verificarStatusVisual(boleto);
 
-const botaoBase =
-  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-60";
-const botaoVerde = `${botaoBase} bg-emerald-600 text-white hover:bg-emerald-700`;
-const botaoAmbar = `${botaoBase} bg-amber-500 text-white hover:bg-amber-600`;
-const botaoContorno = `${botaoBase} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
-const botaoLeve = `${botaoBase} text-slate-600 hover:bg-slate-100`;
-const inputClasse =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#1B2B44] focus:ring-2 focus:ring-slate-200";
+  const [modalPagamentoAberto, setModalPagamentoAberto] = useState(false);
+  const [modalTransferirAberto, setModalTransferirAberto] = useState(false);
+  const [modalEditarAberto, setModalEditarAberto] = useState(false);
+  const [modalExcluirAberto, setModalExcluirAberto] = useState(false);
 
-function formatarValorInput(valor: number): string {
-  return valor.toLocaleString("pt-BR", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
-
-export default function CardBoleto({ boleto, hoje }: Props) {
-  const inputBoleto = useRef<HTMLInputElement>(null);
-  const inputComprovante = useRef<HTMLInputElement>(null);
-
-  const [modalPagamento, setModalPagamento] = useState(false);
-  const [modalTransferir, setModalTransferir] = useState(false);
-  const [modalExcluir, setModalExcluir] = useState(false);
-  const [modalEditar, setModalEditar] = useState(false);
-  const [scannerTipo, setScannerTipo] = useState<
-    "boleto" | "comprovante" | null
-  >(null);
-
-  const [descricaoEdit, setDescricaoEdit] = useState(boleto.descricao);
-  const [fornecedorEdit, setFornecedorEdit] = useState(boleto.fornecedor ?? "");
-  const [valorEdit, setValorEdit] = useState(formatarValorInput(boleto.valor));
-  const [formaEdit, setFormaEdit] = useState<FormaPagamento>(
-    boleto.forma_pagamento ?? "boleto"
-  );
-  const [codigoEdit, setCodigoEdit] = useState(boleto.codigo_barras ?? "");
-  const [obsEdit, setObsEdit] = useState(boleto.observacoes ?? "");
-
-  const [ocupado, setOcupado] = useState<string | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const [processandoAcao, setProcessandoAcao] = useState<string | null>(null);
+  const [compartilhando, setCompartilhando] = useState(false);
+  const [erroAcao, setErroAcao] = useState<string | null>(null);
 
-  const situacao = situacaoBoleto(boleto, hoje);
-  const pago = situacao === "pago";
-  const atrasado = situacao === "atrasado";
-  const feriadoNome = nomeFeriado(boleto.data_pagamento_prevista);
-  const diaNaoUtil = ehFimDeSemana(boleto.data_pagamento_prevista);
-  const naoUtilPendente = !pago && diaNaoUtil;
-  const podeUmClique = naoUtilPendente && boleto.data_pagamento_prevista >= hoje;
-  const proximoUtil = proximoDiaUtil(boleto.data_pagamento_prevista);
-  const foiTransferido =
-    boleto.data_pagamento_prevista !== boleto.data_vencimento;
-  const formaAtual: FormaPagamento = boleto.forma_pagamento ?? "boleto";
+  const foiTransferido = boleto.data_prevista_pagamento !== boleto.data_vencimento;
 
-  const urlArquivo = (tipo: "boleto" | "comprovante", baixar = false) =>
-    `/api/boletos/${boleto.id}/arquivo?tipo=${tipo}${baixar ? "&baixar=1" : ""}`;
-
-  function abrirEdicao() {
-    setErro(null);
-    setDescricaoEdit(boleto.descricao);
-    setFornecedorEdit(boleto.fornecedor ?? "");
-    setValorEdit(formatarValorInput(boleto.valor));
-    setFormaEdit(boleto.forma_pagamento ?? "boleto");
-    setCodigoEdit(boleto.codigo_barras ?? "");
-    setObsEdit(boleto.observacoes ?? "");
-    setModalEditar(true);
-  }
-
-  async function salvarEdicao() {
-    const valorNumero = parseMoeda(valorEdit);
-    if (!descricaoEdit.trim()) {
-      setErro("Informe a descrição do boleto.");
-      return;
+  const badgeStatus = () => {
+    switch (statusVisual) {
+      case 'pago':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            Pago {boleto.data_pagamento ? `em ${formatarDataBR(boleto.data_pagamento)}` : ''}
+          </span>
+        );
+      case 'atrasado':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            Atrasado
+          </span>
+        );
+      case 'vence_hoje':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+            Vence hoje
+          </span>
+        );
+      case 'agendado':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800">
+            <CalendarClock className="w-3.5 h-3.5" />
+            Agendado
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+            A vencer
+          </span>
+        );
     }
-    if (valorNumero === null || valorNumero < 0) {
-      setErro("Informe um valor válido, por exemplo 1.250,90.");
-      return;
-    }
-    setErro(null);
-    setOcupado("editar");
-    try {
-      const resultado = await editarBoleto(boleto.id, {
-        descricao: descricaoEdit,
-        fornecedor: fornecedorEdit,
-        valor: valorNumero,
-        forma_pagamento: formaEdit,
-        codigo_barras: codigoEdit,
-        observacoes: obsEdit,
-      });
-      if (!resultado.ok) {
-        setErro(resultado.erro);
-      } else {
-        setModalEditar(false);
-      }
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : "Erro ao salvar edição.");
-    } finally {
-      setOcupado(null);
-    }
-  }
-  async function executar(nome: string, acao: () => Promise<ResultadoAcao>) {
-    setErro(null);
-    setOcupado(nome);
-    try {
-      const resultado = await acao();
-      if (!resultado.ok) setErro(resultado.erro);
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : "Erro inesperado.");
-    } finally {
-      setOcupado(null);
-    }
-  }
+  };
 
-  async function anexar(tipo: "boleto" | "comprovante", arquivo?: File) {
-    if (!arquivo) return;
-    setErro(null);
-    setOcupado(`anexar-${tipo}`);
-    let enviado: ArquivoEnviado | null = null;
-
-    try {
-      enviado = await enviarArquivo(
-        arquivo,
-        tipo === "boleto" ? "boletos" : "comprovantes"
-      );
-      const resultado = await anexarArquivo(boleto.id, tipo, enviado);
-      if (!resultado.ok) {
-        await removerArquivoEnviado(enviado.path);
-        setErro(resultado.erro);
-      }
-    } catch (e) {
-      if (enviado) await removerArquivoEnviado(enviado.path);
-      setErro(e instanceof Error ? e.message : "Erro ao anexar arquivo.");
-    } finally {
-      setOcupado(null);
+  const bordaLateral = () => {
+    switch (statusVisual) {
+      case 'pago':
+        return 'border-l-4 border-l-emerald-500';
+      case 'atrasado':
+        return 'border-l-4 border-l-red-500';
+      case 'vence_hoje':
+        return 'border-l-4 border-l-amber-500';
+      case 'agendado':
+        return 'border-l-4 border-l-indigo-500';
+      default:
+        return 'border-l-4 border-l-blue-500';
     }
-  }
+  };
 
-  async function copiarCodigo() {
+  const copiarCodigoBarras = async () => {
     if (!boleto.codigo_barras) return;
     try {
       await navigator.clipboard.writeText(boleto.codigo_barras);
       setCopiado(true);
       setTimeout(() => setCopiado(false), 2000);
     } catch {
-      setErro("Não foi possível copiar. Selecione e copie manualmente.");
+      setErroAcao('Não foi possível copiar o código.');
     }
-  }
+  };
 
-  async function compartilhar() {
-    setErro(null);
-    setOcupado("compartilhar");
+  const handleDesfazerPagamento = async () => {
+    setErroAcao(null);
+    setProcessandoAcao('desfazer');
+    const res = await desfazerPagamento(boleto);
+    setProcessandoAcao(null);
+    if (!res.sucesso) {
+      setErroAcao(res.erro || 'Erro ao desfazer pagamento.');
+    } else {
+      router.refresh();
+    }
+  };
+
+  const handleDuplicar = async () => {
+    setErroAcao(null);
+    setProcessandoAcao('duplicar');
+    const res = await duplicarParaProximoMes(boleto);
+    setProcessandoAcao(null);
+    if (!res.sucesso) {
+      setErroAcao(res.erro || 'Erro ao duplicar conta.');
+    } else {
+      router.refresh();
+    }
+  };
+
+  const handleExcluir = async () => {
+    setErroAcao(null);
+    setProcessandoAcao('excluir');
+    const res = await excluirBoleto(boleto);
+    setProcessandoAcao(null);
+    if (!res.sucesso) {
+      setErroAcao(res.erro || 'Erro ao excluir conta.');
+    } else {
+      setModalExcluirAberto(false);
+      router.refresh();
+    }
+  };
+  const handleCompartilharWhatsapp = async () => {
+    setErroAcao(null);
+    setCompartilhando(true);
+
+    const statusTexto =
+      boleto.status === 'pago'
+        ? `✅ Pago${boleto.data_pagamento ? ` em ${formatarDataBR(boleto.data_pagamento)}` : ''}`
+        : statusVisual === 'atrasado'
+          ? '🚨 Atrasado'
+          : '⏳ Pendente';
+
+    const linhas = [
+      `*Conta - ${boleto.fornecedor}*`,
+      boleto.veiculo_placa ? `🚗 Veículo/Placa: *${boleto.veiculo_placa}*` : null,
+      boleto.descricao ? `📝 ${boleto.descricao}` : null,
+      `💰 Valor: *${formatarMoeda(Number(boleto.valor))}*`,
+      `📅 Vencimento: ${formatarDataBR(boleto.data_vencimento)}`,
+      foiTransferido ? `🔄 Previsão de pagamento: ${formatarDataBR(boleto.data_prevista_pagamento)}` : null,
+      `📌 Status: ${statusTexto}`,
+      boleto.codigo_barras ? `🔢 Código de barras:\n${boleto.codigo_barras}` : null,
+    ].filter(Boolean);
+
+    const textoMensagem = linhas.join('\n');
+
     try {
-      await compartilharBoletoWhatsapp(boleto);
-    } catch (e) {
-      setErro(
-        e instanceof Error ? e.message : "Não foi possível compartilhar."
-      );
+      const arquivosParaEnviar: File[] = [];
+
+      const baixarAnexo = async (tipo: 'boleto' | 'comprovante', nomePadrao: string) => {
+        const resp = await fetch(`/api/boletos/${boleto.id}/arquivo?tipo=${tipo}`);
+        if (!resp.ok) return null;
+        const blob = await resp.blob();
+        const nomeLimpo = nomePadrao.replace(/[^\w.\-() ]+/g, '_');
+        return new File([blob], nomeLimpo, { type: blob.type || 'application/pdf' });
+      };
+
+      if (boleto.arquivo_path) {
+        const arqBoleto = await baixarAnexo(
+          'boleto',
+          boleto.arquivo_nome || `boleto-${boleto.fornecedor}.pdf`
+        );
+        if (arqBoleto) arquivosParaEnviar.push(arqBoleto);
+      }
+
+      if (boleto.comprovante_path) {
+        const arqComp = await baixarAnexo(
+          'comprovante',
+          boleto.comprovante_nome || `comprovante-${boleto.fornecedor}.pdf`
+        );
+        if (arqComp) arquivosParaEnviar.push(arqComp);
+      }
+
+      if (
+        arquivosParaEnviar.length > 0 &&
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        (!navigator.canShare || navigator.canShare({ files: arquivosParaEnviar }))
+      ) {
+        try {
+          await navigator.share({
+            files: arquivosParaEnviar,
+            title: `Conta - ${boleto.fornecedor}`,
+            text: textoMensagem,
+          });
+          setCompartilhando(false);
+          return;
+        } catch (err: any) {
+          if (err?.name === 'AbortError') {
+            setCompartilhando(false);
+            return;
+          }
+        }
+      }
+
+      const origem = typeof window !== 'undefined' ? window.location.origin : '';
+      const linksExtras: string[] = [];
+      if (boleto.arquivo_path && origem) {
+        linksExtras.push(`📎 Boleto/Conta: ${origem}/api/boletos/${boleto.id}/arquivo?tipo=boleto`);
+      }
+      if (boleto.comprovante_path && origem) {
+        linksExtras.push(`🧾 Comprovante: ${origem}/api/boletos/${boleto.id}/arquivo?tipo=comprovante`);
+      }
+
+      const mensagemFinal =
+        linksExtras.length > 0 ? `${textoMensagem}\n\n${linksExtras.join('\n')}` : textoMensagem;
+
+      const urlWhatsapp = `https://wa.me{encodeURIComponent(mensagemFinal)}`;
+      window.open(urlWhatsapp, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      console.error('Erro ao compartilhar:', err);
+      setErroAcao('Não foi possível compartilhar no WhatsApp.');
     } finally {
-      setOcupado(null);
+      setCompartilhando(false);
     }
-  }
-
-  async function confirmarExclusao() {
-    await executar("excluir", () => excluirBoleto(boleto.id));
-    setModalExcluir(false);
-  }
-
-  const diasAtraso = atrasado
-    ? differenceInCalendarDays(deISO(hoje), deISO(boleto.data_pagamento_prevista))
-    : 0;
-
+  };
   return (
-    <article
-      className={cn(
-        "rounded-xl border bg-white p-4 shadow-sm",
-        atrasado
-          ? "border-red-300"
-          : naoUtilPendente
-            ? "border-amber-300"
-            : "border-slate-200"
-      )}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="truncate font-semibold text-slate-900">
-            {boleto.descricao}
-          </h3>
-          {boleto.fornecedor && (
-            <p className="truncate text-sm text-slate-500">
-              {boleto.fornecedor}
-            </p>
-          )}
-        </div>
-        <p className="shrink-0 text-base font-semibold text-slate-900">
-          {formatarMoeda(boleto.valor)}
-        </p>
-      </div>
-
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {pago && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">
-            <CheckCircle2 className="h-3 w-3" /> Pago
-          </span>
-        )}
-        {atrasado && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
-            <AlertCircle className="h-3 w-3" /> Vencido há {diasAtraso}{" "}
-            {diasAtraso === 1 ? "dia" : "dias"}
-          </span>
-        )}
-        {!pago && !atrasado && (
-          <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700">
-            Pendente
-          </span>
-        )}
-        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-          {ROTULO_FORMA[formaAtual]}
-        </span>
-        {naoUtilPendente && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-            <AlertTriangle className="h-3 w-3" />{" "}
-            {feriadoNome ? `Feriado (${feriadoNome})` : "Fim de semana"}
-          </span>
-        )}
-      </div>
-
-      <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
-        <div>
-          <dt className="text-slate-500">Vencimento original</dt>
-          <dd className="font-medium text-slate-800">
-            {formatarDataBR(boleto.data_vencimento)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-slate-500">
-            {pago ? "Pago em" : "Pagamento previsto"}
-          </dt>
-          <dd className="font-medium text-slate-800">
-            {pago && boleto.data_pagamento_real
-              ? formatarDataBR(boleto.data_pagamento_real)
-              : formatarDataBR(boleto.data_pagamento_prevista)}
-            {!pago && foiTransferido && (
-              <span className="ml-1 font-normal text-slate-500">
-                (transferido)
-              </span>
+    <>
+      <div
+        className={`bg-white rounded-xl border border-slate-200 ${bordaLateral()} p-4 shadow-sm hover:shadow-md transition space-y-3`}
+      >
+        {/* Linha superior: Pago a, Veículo/Placa, Status e Valor */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="font-bold text-slate-900 text-base truncate">{boleto.fornecedor}</h4>
+              {badgeStatus()}
+              {boleto.veiculo_placa && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                  <Car className="w-3 h-3 text-sky-600 shrink-0" />
+                  {boleto.veiculo_placa}
+                </span>
+              )}
+              {boleto.categoria && (
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-600">
+                  {boleto.categoria}
+                </span>
+              )}
+            </div>
+            {boleto.descricao && (
+              <p className="text-sm text-slate-600 mt-0.5">{boleto.descricao}</p>
             )}
-          </dd>
+          </div>
+
+          <div className="text-right shrink-0">
+            <p className="text-lg font-extrabold text-slate-900">
+              {formatarMoeda(Number(boleto.valor))}
+            </p>
+          </div>
         </div>
-      </dl>
 
-      {boleto.codigo_barras && (
-        <button
-          type="button"
-          onClick={() => void copiarCodigo()}
-          className="mt-3 flex w-full items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-left text-xs text-slate-600 hover:bg-slate-100"
-          title="Copiar linha digitável"
-        >
-          <span className="truncate font-mono">{boleto.codigo_barras}</span>
-          {copiado ? (
-            <Check className="h-4 w-4 shrink-0 text-emerald-600" />
-          ) : (
-            <Copy className="h-4 w-4 shrink-0" />
+        {/* Datas */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2">
+          <span>
+            Vencimento: <strong className="text-slate-800">{formatarDataBR(boleto.data_vencimento)}</strong>
+          </span>
+
+          {foiTransferido && (
+            <span className="text-indigo-700 font-medium">
+              • Previsão de pagamento:{' '}
+              <strong>{formatarDataBR(boleto.data_prevista_pagamento)}</strong>
+            </span>
           )}
-        </button>
-      )}
+        </div>
 
-      {boleto.observacoes && (
-        <p className="mt-2 text-xs text-slate-500">{boleto.observacoes}</p>
-      )}
-
-      {erro && (
-        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {erro}
-        </p>
-      )}
-      <div className="mt-3 flex flex-wrap gap-2">
-        {!pago && (
-          <>
+        {/* Código de barras (se existir) */}
+        {boleto.codigo_barras && (
+          <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5">
+            <span className="text-xs font-mono text-slate-700 truncate">
+              {boleto.codigo_barras}
+            </span>
             <button
               type="button"
-              onClick={() => setModalPagamento(true)}
-              disabled={ocupado !== null}
-              className={botaoVerde}
+              onClick={copiarCodigoBarras}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800 shrink-0 px-2 py-1 rounded hover:bg-blue-50 transition"
             >
-              <CheckCircle2 className="h-4 w-4" />
-              Marcar como pago
+              {copiado ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="text-emerald-700">Copiado!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  Copiar
+                </>
+              )}
             </button>
-            {podeUmClique && (
+          </div>
+        )}
+
+        {/* Observações */}
+        {boleto.observacoes && (
+          <p className="text-xs text-slate-600 bg-amber-50/60 border border-amber-100 rounded-lg px-3 py-2 whitespace-pre-line">
+            {boleto.observacoes}
+          </p>
+        )}
+
+        {/* Links de Anexos (Boleto e Comprovante) */}
+        {(boleto.arquivo_path || boleto.comprovante_path) && (
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            {boleto.arquivo_path && (
+              <a
+                href={`/api/boletos/${boleto.id}/arquivo?tipo=boleto`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-1.5 rounded-lg transition"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Ver Boleto / Conta
+              </a>
+            )}
+
+            {boleto.comprovante_path && (
+              <a
+                href={`/api/boletos/${boleto.id}/arquivo?tipo=comprovante`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1.5 rounded-lg transition"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                Ver Comprovante
+              </a>
+            )}
+          </div>
+        )}
+
+        {erroAcao && (
+          <p className="text-xs text-red-600 bg-red-50 px-3 py-1.5 rounded-lg">{erroAcao}</p>
+        )}
+        {/* Barra de Ações */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {boleto.status !== 'pago' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setModalPagamentoAberto(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Dar Baixa
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setModalTransferirAberto(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition"
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  Transferir Data
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                onClick={() =>
-                  void executar("dia-util", () =>
-                    transferirParaDiaUtil(boleto.id)
-                  )
-                }
-                disabled={ocupado !== null}
-                className={botaoAmbar}
+                onClick={handleDesfazerPagamento}
+                disabled={processandoAcao === 'desfazer'}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 transition"
               >
-                {ocupado === "dia-util" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                {processandoAcao === 'desfazer' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <CalendarClock className="h-4 w-4" />
+                  <Undo2 className="w-3.5 h-3.5" />
                 )}
-                Mover p/ {formatarDataBR(proximoUtil)}
+                Desfazer Baixa
               </button>
             )}
+          </div>
+
+          {/* Ações secundárias */}
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setModalTransferir(true)}
-              disabled={ocupado !== null}
-              className={botaoContorno}
+              onClick={handleCompartilharWhatsapp}
+              disabled={compartilhando}
+              title="Compartilhar no WhatsApp (com anexo no celular)"
+              className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50 rounded-lg transition disabled:opacity-50"
             >
-              <ArrowRightLeft className="h-4 w-4" />
-              Transferir
+              {compartilhando ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Share2 className="w-4 h-4" />
+              )}
+              <span className="hidden sm:inline">WhatsApp</span>
             </button>
-          </>
-        )}
 
-        {pago && (
-          <button
-            type="button"
-            onClick={() =>
-              void executar("desfazer", () => desfazerPagamento(boleto.id))
-            }
-            disabled={ocupado !== null}
-            className={botaoContorno}
-          >
-            {ocupado === "desfazer" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Undo2 className="h-4 w-4" />
-            )}
-            Desfazer pagamento
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => void compartilhar()}
-          disabled={ocupado !== null}
-          className={`${botaoBase} border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}
-        >
-          {ocupado === "compartilhar" ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Share2 className="h-4 w-4" />
-          )}
-          WhatsApp
-        </button>
-
-        <button
-          type="button"
-          onClick={abrirEdicao}
-          disabled={ocupado !== null}
-          className={botaoContorno}
-        >
-          <Pencil className="h-4 w-4" />
-          Editar
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setModalExcluir(true)}
-          disabled={ocupado !== null}
-          className={`${botaoLeve} text-red-600 hover:bg-red-50`}
-        >
-          <Trash2 className="h-4 w-4" />
-          Excluir
-        </button>
-      </div>
-
-      <div className="mt-3 space-y-2 border-t border-slate-100 pt-3 text-xs">
-        <input
-          ref={inputBoleto}
-          type="file"
-          accept={TIPOS_PERMITIDOS}
-          className="hidden"
-          onChange={(e) => {
-            const arq = e.target.files?.[0];
-            e.target.value = "";
-            void anexar("boleto", arq);
-          }}
-        />
-        <input
-          ref={inputComprovante}
-          type="file"
-          accept={TIPOS_PERMITIDOS}
-          className="hidden"
-          onChange={(e) => {
-            const arq = e.target.files?.[0];
-            e.target.value = "";
-            void anexar("comprovante", arq);
-          }}
-        />
-
-        {(["boleto", "comprovante"] as const).map((tipo) => {
-          const path =
-            tipo === "boleto" ? boleto.boleto_path : boleto.comprovante_path;
-          const rotulo = tipo === "boleto" ? "Boleto / Nota" : "Comprovante";
-          const refInput = tipo === "boleto" ? inputBoleto : inputComprovante;
-          const carregando = ocupado === `anexar-${tipo}`;
-
-          return (
-            <div
-              key={tipo}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2"
-            >
-              <span className="font-medium text-slate-700">{rotulo}</span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {path && (
-                  <>
-                    <a
-                      href={urlArquivo(tipo, false)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-100"
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      Ver
-                    </a>
-                    <a
-                      href={urlArquivo(tipo, true)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-100"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Baixar
-                    </a>
-                  </>
-                )}
-                <button
-                  type="button"
-                  disabled={ocupado !== null}
-                  onClick={() => setScannerTipo(tipo)}
-                  className="inline-flex items-center gap-1 rounded-md bg-[#1B2B44] px-2 py-1 font-medium text-white hover:bg-[#131F33] disabled:opacity-60"
-                >
-                  <Camera className="h-3.5 w-3.5" />
-                  Escanear
-                </button>
-                <button
-                  type="button"
-                  disabled={ocupado !== null}
-                  onClick={() => refInput.current?.click()}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:opacity-60"
-                >
-                  {carregando ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Paperclip className="h-3.5 w-3.5" />
-                  )}
-                  {path ? "Trocar" : "Anexar"}
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {modalPagamento && (
-        <ModalPagamento
-          boleto={boleto}
-          hoje={hoje}
-          onFechar={() => setModalPagamento(false)}
-        />
-      )}
-
-      {modalTransferir && (
-        <ModalTransferir
-          boleto={boleto}
-          onFechar={() => setModalTransferir(false)}
-        />
-      )}
-
-      {modalExcluir && (
-        <Modal
-          titulo="Excluir lançamento"
-          onFechar={() => setModalExcluir(false)}
-        >
-          <p className="text-sm text-slate-600">
-            Tem certeza que deseja excluir{" "}
-            <strong className="text-slate-900">{boleto.descricao}</strong>? Os
-            arquivos anexados também serão removidos.
-          </p>
-          <div className="mt-4 flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setModalExcluir(false)}
-              className={botaoContorno}
+              onClick={handleDuplicar}
+              disabled={processandoAcao === 'duplicar'}
+              title="Repetir no próximo mês"
+              className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition"
+            >
+              {processandoAcao === 'duplicar' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <CopyPlus className="w-4 h-4" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setModalEditarAberto(true)}
+              title="Editar conta"
+              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setModalExcluirAberto(true)}
+              title="Excluir conta"
+              className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Modal Dar Baixa / Pagamento */}
+      <ModalPagamento
+        boleto={boleto}
+        aberto={modalPagamentoAberto}
+        onFechar={() => setModalPagamentoAberto(false)}
+      />
+
+      {/* Modal Transferir Data */}
+      <ModalTransferir
+        boleto={boleto}
+        aberto={modalTransferirAberto}
+        onFechar={() => setModalTransferirAberto(false)}
+      />
+
+      {/* Modal Editar Conta */}
+      <Modal
+        aberto={modalEditarAberto}
+        onFechar={() => setModalEditarAberto(false)}
+        titulo="Editar Conta"
+        largura="lg"
+      >
+        <FormBoleto
+          boletoInicial={boleto}
+          onSucesso={() => {
+            setModalEditarAberto(false);
+            router.refresh();
+          }}
+          onCancelar={() => setModalEditarAberto(false)}
+        />
+      </Modal>
+
+      {/* Modal Confirmar Exclusão */}
+      <Modal
+        aberto={modalExcluirAberto}
+        onFechar={() => setModalExcluirAberto(false)}
+        titulo="Excluir Conta"
+        largura="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            Tem certeza que deseja excluir a conta de{' '}
+            <strong className="text-slate-900">{boleto.fornecedor}</strong> no valor de{' '}
+            <strong className="text-slate-900">{formatarMoeda(Number(boleto.valor))}</strong>?
+            Esta ação não pode ser desfeita.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setModalExcluirAberto(false)}
+              className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl"
             >
               Cancelar
             </button>
             <button
               type="button"
-              disabled={ocupado === "excluir"}
-              onClick={() => void confirmarExclusao()}
-              className={`${botaoBase} bg-red-600 text-white hover:bg-red-700`}
+              onClick={handleExcluir}
+              disabled={processandoAcao === 'excluir'}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl"
             >
-              {ocupado === "excluir" && (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              )}
+              {processandoAcao === 'excluir' && <Loader2 className="w-4 h-4 animate-spin" />}
               Excluir
             </button>
           </div>
-        </Modal>
-      )}
-
-      {modalEditar && (
-        <Modal
-          titulo="Editar lançamento"
-          onFechar={() => setModalEditar(false)}
-        >
-          <div className="space-y-3">
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-700">
-                Descrição *
-              </span>
-              <input
-                value={descricaoEdit}
-                onChange={(e) => setDescricaoEdit(e.target.value)}
-                className={inputClasse}
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-700">
-                Fornecedor
-              </span>
-              <input
-                value={fornecedorEdit}
-                onChange={(e) => setFornecedorEdit(e.target.value)}
-                className={inputClasse}
-              />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-slate-700">
-                  Valor (R$) *
-                </span>
-                <input
-                  value={valorEdit}
-                  onChange={(e) => setValorEdit(e.target.value)}
-                  inputMode="decimal"
-                  className={inputClasse}
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-slate-700">
-                  Forma de pagamento
-                </span>
-                <select
-                  value={formaEdit}
-                  onChange={(e) =>
-                    setFormaEdit(e.target.value as FormaPagamento)
-                  }
-                  className={inputClasse}
-                >
-                  <option value="boleto">Boleto</option>
-                  <option value="pix">Pix</option>
-                  <option value="cartao">Cartão</option>
-                  <option value="dinheiro">Dinheiro</option>
-                </select>
-              </label>
-            </div>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-700">
-                Linha digitável / código
-              </span>
-              <input
-                value={codigoEdit}
-                onChange={(e) => setCodigoEdit(e.target.value)}
-                className={inputClasse}
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-700">
-                Observações
-              </span>
-              <textarea
-                rows={2}
-                value={obsEdit}
-                onChange={(e) => setObsEdit(e.target.value)}
-                className={inputClasse}
-              />
-            </label>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setModalEditar(false)}
-                className={botaoContorno}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={ocupado === "editar"}
-                onClick={() => void salvarEdicao()}
-                className={`${botaoBase} bg-[#1B2B44] text-white hover:bg-[#131F33]`}
-              >
-                {ocupado === "editar" && (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                )}
-                Salvar alterações
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      <ScannerDocumentoModal
-        aberto={scannerTipo !== null}
-        onFechar={() => setScannerTipo(null)}
-        onConcluir={(pdfFile) => {
-          const destino = scannerTipo ?? "boleto";
-          setScannerTipo(null);
-          void anexar(destino, pdfFile);
-        }}
-      />
-    </article>
+        </div>
+      </Modal>
+    </>
   );
 }
