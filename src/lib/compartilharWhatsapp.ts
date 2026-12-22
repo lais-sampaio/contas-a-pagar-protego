@@ -1,7 +1,7 @@
 import { Boleto } from '@/types/boleto';
 import { formatarMoeda } from './formatadores';
-import { formatarDataBR, verificarStatusVisual } from './datas';
-import { juntarPdfs } from './juntarPdfs';
+import { formatarData, calcularStatusVisual } from './datas';
+import { juntarArquivosEmPdf } from './juntarPdfs';
 
 export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]): string {
   const totalGeral = boletos.reduce((acc, b) => acc + Number(b.valor), 0);
@@ -24,7 +24,7 @@ export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]):
   linhas.push('');
 
   boletos.forEach((b, index) => {
-    const statusVisual = verificarStatusVisual(b);
+    const statusVisual = calcularStatusVisual(b);
     const icone =
       b.status === 'pago'
         ? '✅'
@@ -34,10 +34,10 @@ export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]):
 
     const detalheStatus =
       b.status === 'pago'
-        ? `Pago${b.data_pagamento ? ` em ${formatarDataBR(b.data_pagamento)}` : ''}`
+        ? `Pago${b.data_pagamento ? ` em ${formatarData(b.data_pagamento)}` : ''}`
         : statusVisual === 'atrasado'
           ? 'Atrasado'
-          : `Venc. ${formatarDataBR(b.data_vencimento)}`;
+          : `Venc. ${formatarData(b.data_vencimento)}`;
 
     const carroTexto = b.veiculo_placa ? ` [${b.veiculo_placa}]` : '';
     const descTexto = b.descricao ? ` (${b.descricao})` : '';
@@ -72,7 +72,7 @@ export async function compartilharListaComAnexos(
             arquivosParaJuntar.push(new File([blob], nome, { type: blob.type || 'application/pdf' }));
           }
         } catch {
-          // Ignora falha individual de anexo para não travar o restante
+          // Ignora falha individual
         }
       }
 
@@ -95,7 +95,7 @@ export async function compartilharListaComAnexos(
     let arquivoUnificado: File | null = null;
     if (arquivosParaJuntar.length > 0) {
       const nomePdfUnico = `${titulo.replace(/[^\w\- ]+/g, '').trim() || 'Contas'}.pdf`;
-      arquivoUnificado = await juntarPdfs(arquivosParaJuntar, nomePdfUnico);
+      arquivoUnificado = await juntarArquivosEmPdf(arquivosParaJuntar, nomePdfUnico);
     }
 
     if (
