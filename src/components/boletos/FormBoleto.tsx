@@ -1,800 +1,731 @@
-"use client";
+'use client';
 
-import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { getDay } from "date-fns";
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
-  AlertTriangle,
-  Camera,
-  CheckCircle2,
-  Files,
-  Loader2,
   Save,
+  Loader2,
   Sparkles,
-  Trash2,
-} from "lucide-react";
-import { criarBoleto } from "@/lib/actions/boletos";
-import { deISO, ehFimDeSemana, proximoDiaUtil } from "@/lib/datas";
-import { formatarDataBR, nomeDiaSemana, parseMoeda } from "@/lib/formatadores";
-import {
-  decodificarBoleto,
-  extrairDadosDeImagem,
-  extrairDadosDePDF,
-  type DadosBoletoLido,
-} from "@/lib/leitorBoleto";
-import { enviarArquivo, removerArquivoEnviado } from "@/lib/storage";
-import type { FormaPagamento } from "@/types/boleto";
-import UploadArquivo from "@/components/boletos/UploadArquivo";
-import ScannerDocumentoModal from "@/components/boletos/ScannerDocumentoModal";
+  CheckCircle2,
+  AlertCircle,
+  ArrowLeft,
+  CalendarClock,
+  FilePlus2,
+  Car,
+} from 'lucide-react';
+import { Boleto } from '@/types/boleto';
+import { criarBoleto, atualizarBoleto } from '@/lib/actions/boletos';
+import { uploadArquivoBoleto, removerArquivo } from '@/lib/storage';
+import { UploadArquivo } from './UploadArquivo';
+import { hojeISO, formatarDataBR } from '@/lib/datas';
+import { juntarPdfs } from '@/lib/juntarPdfs';
 
-const inputClasse =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#1B2B44] focus:ring-2 focus:ring-slate-200";
-
-function formatarValorInput(valor: number): string {
-  return valor.toLocaleString("pt-BR", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+interface FormBoletoProps {
+  boletoInicial?: Boleto;
+  dataPadrao?: string;
+  onSucesso?: () => void;
+  onCancelar?: () => void;
 }
 
-function nomeLimpoArquivo(nome: string): string {
-  return nome
-    .replace(/\.[^.]+$/, "")
-    .replace(/[_-]+/g, " ")
-    .trim();
-}
+const CATEGORIAS_SUGERIDAS = [
+  'Veículo / Frota',
+  'Energia / Água / Internet',
+  'Aluguel / Condomínio',
+  'Impostos / Taxas',
+  'Fornecedores / Produtos',
+  'Folha / Serviços',
+  'Outros',
+];
 
-interface ItemLote {
-  id: string;
-  arquivo: File;
-  descricao: string;
-  fornecedor: string;
-  valor: string;
-  formaPagamento: FormaPagamento;
-  vencimento: string;
-  codigo: string;
-  observacoes: string;
-  agendarDiaUtil: boolean;
-  lidoAuto: boolean;
-}
-
-export default function FormBoleto({
-  vencimentoInicial = "",
-}: {
-  vencimentoInicial?: string;
-}) {
+export function FormBoleto({
+  boletoInicial,
+  dataPadrao,
+  onSucesso,
+  onCancelar,
+}: FormBoletoProps) {
   const router = useRouter();
-  const inputLoteRef = useRef<HTMLInputElement>(null);
+  const editando = Boolean(boletoInicial);
 
-  // Estado modo individual
-  const [descricao, setDescricao] = useState("");
-  const [fornecedor, setFornecedor] = useState("");
-  const [valor, setValor] = useState("");
-  const [formaPagamento, setFormaPagamento] =
-    useState<FormaPagamento>("boleto");
-  const [vencimento, setVencimento] = useState(vencimentoInicial);
-  const [codigo, setCodigo] = useState("");
-  const [observacoes, setObservacoes] = useState("");
-  const [arquivo, setArquivo] = useState<File | null>(null);
-  const [agendarDiaUtil, setAgendarDiaUtil] = useState(false);
+  const [fornecedor, setFornecedor] = useState(boletoInicial?.fornecedor || '');
+  const [veiculoPlaca, setVeiculoPlaca] = useState(boletoInicial?.veiculo_placa || '');
+  const [descricao, setDescricao] = useState(boletoInicial?.descricao || '');
+  const [valorTexto, setValorTexto] = useState(
+    boletoInicial?.valor
+      ? boletoInicial.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })
+      : ''
+  );
+  const [dataVencimento, setDataVencimento] = useState(
+    boletoInicial?.data_vencimento || dataPadrao || hojeISO()
+  );
+  const [dataPrevista, setDataPrevista] = useState(
+    boletoInicial?.data_prevista_pagamento || dataPadrao || hojeISO()
+  );
+  const [dataPrevistaAlteradaManualmente, setDataPrevistaAlteradaManualmente] = useState(
+    Boolean(
+      boletoInicial &&
+        boletoInicial.data_prevista_pagamento !== boletoInicial.data_vencimento
+    )
+  );
+  const [codigoBarras, setCodigoBarras] = useState(boletoInicial?.codigo_barras || '');
+  const [categoria, setCategoria] = useState(boletoInicial?.categoria || '');
+  const [observacoes, setObservacoes] = useState(boletoInicial?.observacoes || '');
 
-  // Estado modo lote (vários arquivos de uma vez)
-  const [itensLote, setItensLote] = useState<ItemLote[]>([]);
-  const [lendoLote, setLendoLote] = useState(false);
-  const [progressoLote, setProgressoLote] = useState("");
+  const [jaPago, setJaPago] = useState(boletoInicial?.status === 'pago');
+  const [dataPagamento, setDataPagamento] = useState(
+    boletoInicial?.data_pagamento || hojeISO()
+  );
 
-  const [scannerAberto, setScannerAberto] = useState(false);
-  const [lendoArquivo, setLendoArquivo] = useState(false);
-  const [avisoLeitura, setAvisoLeitura] = useState<string | null>(null);
+  const [arquivoSelecionado, setArquivoSelecionado] = useState<File | null>(null);
+  const [arquivoExistenteNome, setArquivoExistenteNome] = useState<string | null>(
+    boletoInicial?.arquivo_nome || null
+  );
+  const [arquivoExistentePath, setArquivoExistentePath] = useState<string | null>(
+    boletoInicial?.arquivo_path || null
+  );
+  const [arquivoExistenteTipo, setArquivoExistenteTipo] = useState<string | null>(
+    boletoInicial?.arquivo_tipo || null
+  );
 
+  const [comprovanteSelecionado, setComprovanteSelecionado] = useState<File | null>(null);
+  const [comprovanteExistenteNome, setComprovanteExistenteNome] = useState<string | null>(
+    boletoInicial?.comprovante_nome || null
+  );
+  const [comprovanteExistentePath, setComprovanteExistentePath] = useState<string | null>(
+    boletoInicial?.comprovante_path || null
+  );
+  const [comprovanteExistenteTipo, setComprovanteExistenteTipo] = useState<string | null>(
+    boletoInicial?.comprovante_tipo || null
+  );
+
+  const [lendoBoleto, setLendoBoleto] = useState(false);
+  const [mensagemLeitura, setMensagemLeitura] = useState<{
+    tipo: 'sucesso' | 'aviso';
+    texto: string;
+  } | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [juntandoPdf, setJuntandoPdf] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [sucesso, setSucesso] = useState<string | null>(null);
 
-  const fimDeSemana = vencimento ? ehFimDeSemana(vencimento) : false;
-  const dataSugerida = fimDeSemana ? proximoDiaUtil(vencimento) : null;
-
-  function aplicarDadosLidos(dados: DadosBoletoLido, origem: string) {
-    if (dados.linhaDigitavel) setCodigo(dados.linhaDigitavel);
-    if (dados.valor !== null) setValor(formatarValorInput(dados.valor));
-    if (dados.vencimento) {
-      setVencimento(dados.vencimento);
-      setAgendarDiaUtil(false);
+  const handleValorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const apenasDigitos = e.target.value.replace(/\D/g, '');
+    if (!apenasDigitos) {
+      setValorTexto('');
+      return;
     }
-    setAvisoLeitura(
-      `Dados extraídos automaticamente de ${origem}! Confira antes de salvar.`
+    const numero = parseInt(apenasDigitos, 10) / 100;
+    setValorTexto(
+      numero.toLocaleString('pt-BR', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })
     );
-  }
+  };
 
-  async function lerArquivoUnico(
-    file: File,
-    imagemParaLeitura?: File
-  ): Promise<DadosBoletoLido | null> {
-    try {
-      if (imagemParaLeitura) {
-        return await extrairDadosDeImagem(imagemParaLeitura);
-      }
-      if (file.type === "application/pdf") {
-        return await extrairDadosDePDF(file);
-      }
-      if (file.type.startsWith("image/")) {
-        return await extrairDadosDeImagem(file);
-      }
-    } catch {
-      return null;
+  const converterValorParaNumero = (texto: string): number => {
+    if (!texto) return 0;
+    const limpo = texto.replace(/\./g, '').replace(',', '.');
+    const num = parseFloat(limpo);
+    return isNaN(num) ? 0 : num;
+  };
+
+  const handleVencimentoChange = (novaData: string) => {
+    setDataVencimento(novaData);
+    if (!dataPrevistaAlteradaManualmente) {
+      setDataPrevista(novaData);
     }
-    return null;
-  }
+  };
+  const handleSelecionarArquivoBoleto = async (file: File | null) => {
+    setArquivoSelecionado(file);
+    setMensagemLeitura(null);
 
-  async function aoEscolherArquivo(
-    novoArquivo: File | null,
-    imagemParaLeitura?: File
-  ) {
-    setArquivo(novoArquivo);
-    setAvisoLeitura(null);
-    if (!novoArquivo) return;
-
-    setLendoArquivo(true);
-    try {
-      const dados = await lerArquivoUnico(novoArquivo, imagemParaLeitura);
-      if (dados) {
-        aplicarDadosLidos(
-          dados,
-          imagemParaLeitura
-            ? "documento escaneado"
-            : novoArquivo.type === "application/pdf"
-              ? "PDF"
-              : "foto"
-        );
-      } else {
-        setAvisoLeitura(
-          "Arquivo anexado! Não foi possível ler automaticamente — preencha os dados manualmente."
-        );
-      }
-    } finally {
-      setLendoArquivo(false);
-    }
-  }
-  async function aoSelecionarVariosArquivos(lista: FileList | null) {
-    if (!lista || lista.length === 0) return;
-    const arquivos = Array.from(lista);
-
-    // Se selecionou só 1 arquivo, usa o formulário normal
-    if (arquivos.length === 1 && itensLote.length === 0) {
-      await aoEscolherArquivo(arquivos[0]);
+    if (!file) {
+      setArquivoExistenteNome(null);
+      setArquivoExistentePath(null);
+      setArquivoExistenteTipo(null);
       return;
     }
 
-    setErro(null);
-    setSucesso(null);
-    setLendoLote(true);
-
-    const novosItens: ItemLote[] = [];
-    for (let i = 0; i < arquivos.length; i++) {
-      const arq = arquivos[i];
-      setProgressoLote(`Lendo arquivo ${i + 1} de ${arquivos.length}...`);
-      const dados = await lerArquivoUnico(arq);
-      const venc = dados?.vencimento || vencimentoInicial || "";
-      const ehPix = Boolean(
-        dados?.linhaDigitavel && dados.linhaDigitavel.startsWith("000201")
-      );
-
-      novosItens.push({
-        id: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
-        arquivo: arq,
-        descricao: nomeLimpoArquivo(arq.name),
-        fornecedor: "",
-        valor: dados?.valor !== null && dados?.valor !== undefined
-          ? formatarValorInput(dados.valor)
-          : "",
-        formaPagamento: ehPix ? "pix" : "boleto",
-        vencimento: venc,
-        codigo: dados?.linhaDigitavel ?? "",
-        observacoes: "",
-        agendarDiaUtil: false,
-        lidoAuto: Boolean(dados && (dados.valor !== null || dados.vencimento)),
-      });
+    if (!fornecedor.trim()) {
+      const nomeSemExtensao = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+      setFornecedor(nomeSemExtensao);
     }
 
-    setItensLote((prev) => [...prev, ...novosItens]);
-    setLendoLote(false);
-    setProgressoLote("");
-  }
+    if (file.type === 'application/pdf' || file.type.startsWith('image/')) {
+      setLendoBoleto(true);
+      try {
+        const formData = new FormData();
+        formData.append('arquivo', file);
 
-  function atualizarItemLote(id: string, patch: Partial<ItemLote>) {
-    setItensLote((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
-    );
-  }
-
-  function removerItemLote(id: string) {
-    setItensLote((prev) => prev.filter((item) => item.id !== id));
-  }
-
-  function aoDigitarCodigo(novoCodigo: string) {
-    setCodigo(novoCodigo);
-    const dig = novoCodigo.replace(/\D/g, "");
-    if (dig.length === 44 || dig.length === 47 || dig.length === 48) {
-      const dados = decodificarBoleto(dig);
-      if (dados) {
-        if (dados.valor !== null && !valor)
-          setValor(formatarValorInput(dados.valor));
-        if (dados.vencimento && !vencimento) {
-          setVencimento(dados.vencimento);
-          setAgendarDiaUtil(false);
-        }
-      }
-    }
-  }
-
-  function limpar() {
-    setDescricao("");
-    setFornecedor("");
-    setValor("");
-    setFormaPagamento("boleto");
-    setVencimento("");
-    setCodigo("");
-    setObservacoes("");
-    setArquivo(null);
-    setAgendarDiaUtil(false);
-    setAvisoLeitura(null);
-  }
-
-  async function salvarLote() {
-    setErro(null);
-    setSucesso(null);
-
-    for (let i = 0; i < itensLote.length; i++) {
-      const item = itensLote[i];
-      const num = i + 1;
-      const valorNum = parseMoeda(item.valor);
-      if (!item.descricao.trim()) {
-        return setErro(`Boleto #${num}: informe a descrição.`);
-      }
-      if (valorNum === null || valorNum < 0) {
-        return setErro(`Boleto #${num} (${item.descricao}): informe um valor válido.`);
-      }
-      if (!item.vencimento) {
-        return setErro(`Boleto #${num} (${item.descricao}): informe o vencimento.`);
-      }
-    }
-
-    setSalvando(true);
-    try {
-      for (let i = 0; i < itensLote.length; i++) {
-        const item = itensLote[i];
-        setProgressoLote(`Salvando ${i + 1} de ${itensLote.length}...`);
-        const valorNum = parseMoeda(item.valor)!;
-        const fds = ehFimDeSemana(item.vencimento);
-        const proxUtil = fds ? proximoDiaUtil(item.vencimento) : undefined;
-
-        const anexo = await enviarArquivo(item.arquivo, "boletos");
-        const res = await criarBoleto({
-          descricao: item.descricao,
-          fornecedor: item.fornecedor,
-          valor: valorNum,
-          forma_pagamento: item.formaPagamento,
-          codigo_barras: item.codigo,
-          observacoes: item.observacoes,
-          data_vencimento: item.vencimento,
-          data_pagamento_prevista:
-            item.agendarDiaUtil && proxUtil ? proxUtil : undefined,
-          boleto: anexo,
+        const resp = await fetch('/api/ler-boleto', {
+          method: 'POST',
+          body: formData,
         });
 
-        if (!res.ok) {
-          await removerArquivoEnviado(anexo.path);
-          setErro(`Erro no boleto #${i + 1} (${item.descricao}): ${res.erro}`);
-          return;
+        if (resp.ok) {
+          const dados = await resp.json();
+          const camposEncontrados: string[] = [];
+
+          if (dados.valor && dados.valor > 0) {
+            setValorTexto(
+              Number(dados.valor).toLocaleString('pt-BR', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })
+            );
+            camposEncontrados.push('valor');
+          }
+
+          if (dados.data_vencimento) {
+            setDataVencimento(dados.data_vencimento);
+            if (!dataPrevistaAlteradaManualmente) {
+              setDataPrevista(dados.data_vencimento);
+            }
+            camposEncontrados.push('vencimento');
+          }
+
+          if (dados.codigo_barras) {
+            setCodigoBarras(dados.codigo_barras);
+            camposEncontrados.push('código de barras');
+          }
+
+          if (dados.fornecedor && dados.fornecedor.trim().length > 2) {
+            setFornecedor(dados.fornecedor.trim());
+            camposEncontrados.push('pago a');
+          }
+
+          if (camposEncontrados.length > 0) {
+            setMensagemLeitura({
+              tipo: 'sucesso',
+              texto: `Leitura automática identificou: ${camposEncontrados.join(', ')}. Confira os dados antes de salvar.`,
+            });
+          } else {
+            setMensagemLeitura({
+              tipo: 'aviso',
+              texto:
+                'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
+            });
+          }
         }
+      } catch (err) {
+        console.error('Falha na leitura automática:', err);
+      } finally {
+        setLendoBoleto(false);
+      }
+    }
+  };
+
+  const handleAnexarPaginaExtra = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arquivoExtra = e.target.files?.[0];
+    e.target.value = '';
+    if (!arquivoExtra) return;
+
+    setErro(null);
+    setJuntandoPdf(true);
+
+    try {
+      let arquivoBase: File | null = arquivoSelecionado;
+
+      if (!arquivoBase && boletoInicial?.id && arquivoExistentePath) {
+        const resp = await fetch(`/api/boletos/${boletoInicial.id}/arquivo?tipo=boleto`);
+        if (!resp.ok) {
+          throw new Error('Não foi possível baixar o arquivo atual para anexar a nova página.');
+        }
+        const blob = await resp.blob();
+        arquivoBase = new File([blob], arquivoExistenteNome || 'boleto.pdf', {
+          type: arquivoExistenteTipo || blob.type || 'application/pdf',
+        });
       }
 
-      router.push("/");
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : "Erro inesperado ao salvar lote.");
-    } finally {
-      setSalvando(false);
-      setProgressoLote("");
-    }
-  }
+      if (!arquivoBase) {
+        throw new Error('Nenhum arquivo base encontrado para juntar.');
+      }
 
-  async function salvar(cadastrarOutro: boolean) {
-    if (itensLote.length > 0) {
-      await salvarLote();
+      const pdfUnificado = await juntarPdfs([arquivoBase, arquivoExtra], arquivoBase.name);
+      setArquivoSelecionado(pdfUnificado);
+      setMensagemLeitura({
+        tipo: 'sucesso',
+        texto: `Página "${arquivoExtra.name}" anexada! O arquivo agora possui todas as páginas juntas em PDF.`,
+      });
+    } catch (err: any) {
+      console.error('Erro ao juntar páginas:', err);
+      setErro(err?.message || 'Não foi possível juntar a nova página ao arquivo.');
+    } finally {
+      setJuntandoPdf(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErro(null);
+
+    if (!fornecedor.trim()) {
+      setErro('Informe a quem esta conta será paga.');
       return;
     }
 
-    setErro(null);
-    setSucesso(null);
+    const valorNumero = converterValorParaNumero(valorTexto);
+    if (valorNumero <= 0) {
+      setErro('Informe um valor válido maior que zero.');
+      return;
+    }
 
-    const valorNumero = parseMoeda(valor);
-    if (!descricao.trim()) return setErro("Informe a descrição do boleto.");
-    if (valorNumero === null || valorNumero < 0)
-      return setErro("Informe um valor válido, por exemplo 1.250,90.");
-    if (!vencimento) return setErro("Informe a data de vencimento.");
+    if (!dataVencimento) {
+      setErro('Informe a data de vencimento.');
+      return;
+    }
 
     setSalvando(true);
-    let anexo: { path: string; nome: string } | null = null;
 
     try {
-      if (arquivo) anexo = await enviarArquivo(arquivo, "boletos");
+      let arquivoPath = arquivoExistentePath;
+      let arquivoNome = arquivoExistenteNome;
+      let arquivoTipo = arquivoExistenteTipo;
 
-      const resultado = await criarBoleto({
-        descricao,
-        fornecedor,
-        valor: valorNumero,
-        forma_pagamento: formaPagamento,
-        codigo_barras: codigo,
-        observacoes,
-        data_vencimento: vencimento,
-        data_pagamento_prevista:
-          agendarDiaUtil && dataSugerida ? dataSugerida : undefined,
-        boleto: anexo,
-      });
-
-      if (!resultado.ok) {
-        if (anexo) await removerArquivoEnviado(anexo.path);
-        return setErro(resultado.erro);
+      if (arquivoSelecionado) {
+        if (boletoInicial?.arquivo_path) {
+          await removerArquivo(boletoInicial.arquivo_path);
+        }
+        const upload = await uploadArquivoBoleto(arquivoSelecionado, 'boletos');
+        if (upload.erro || !upload.path) {
+          setErro(upload.erro || 'Erro ao enviar arquivo da conta.');
+          setSalvando(false);
+          return;
+        }
+        arquivoPath = upload.path;
+        arquivoNome = upload.nome || arquivoSelecionado.name;
+        arquivoTipo = upload.tipo || arquivoSelecionado.type;
+      } else if (!arquivoExistenteNome && boletoInicial?.arquivo_path) {
+        await removerArquivo(boletoInicial.arquivo_path);
+        arquivoPath = null;
+        arquivoNome = null;
+        arquivoTipo = null;
       }
 
-      if (cadastrarOutro) {
-        limpar();
-        setSucesso("Boleto cadastrado! Pode lançar o próximo.");
+      let compPath = comprovanteExistentePath;
+      let compNome = comprovanteExistenteNome;
+      let compTipo = comprovanteExistenteTipo;
+
+      if (jaPago) {
+        if (comprovanteSelecionado) {
+          if (boletoInicial?.comprovante_path) {
+            await removerArquivo(boletoInicial.comprovante_path);
+          }
+          const uploadComp = await uploadArquivoBoleto(comprovanteSelecionado, 'comprovantes');
+          if (uploadComp.erro || !uploadComp.path) {
+            setErro(uploadComp.erro || 'Erro ao enviar comprovante.');
+            setSalvando(false);
+            return;
+          }
+          compPath = uploadComp.path;
+          compNome = uploadComp.nome || comprovanteSelecionado.name;
+          compTipo = uploadComp.tipo || comprovanteSelecionado.type;
+        } else if (!comprovanteExistenteNome && boletoInicial?.comprovante_path) {
+          await removerArquivo(boletoInicial.comprovante_path);
+          compPath = null;
+          compNome = null;
+          compTipo = null;
+        }
       } else {
-        router.push("/");
+        if (boletoInicial?.comprovante_path) {
+          await removerArquivo(boletoInicial.comprovante_path);
+        }
+        compPath = null;
+        compNome = null;
+        compTipo = null;
       }
-    } catch (e) {
-      if (anexo) await removerArquivoEnviado(anexo.path);
-      setErro(e instanceof Error ? e.message : "Erro inesperado ao salvar.");
-    } finally {
+
+      const payload = {
+        fornecedor: fornecedor.trim(),
+        veiculo_placa: veiculoPlaca.trim(),
+        descricao: descricao.trim(),
+        valor: valorNumero,
+        data_vencimento: dataVencimento,
+        data_prevista_pagamento: dataPrevista || dataVencimento,
+        codigo_barras: codigoBarras.trim(),
+        categoria: categoria.trim(),
+        observacoes: observacoes.trim(),
+        status: jaPago ? ('pago' as const) : ('pendente' as const),
+        data_pagamento: jaPago ? dataPagamento || hojeISO() : null,
+        arquivo_path: arquivoPath,
+        arquivo_nome: arquivoNome,
+        arquivo_tipo: arquivoTipo,
+        comprovante_path: compPath,
+        comprovante_nome: compNome,
+        comprovante_tipo: compTipo,
+      };
+
+      const resultado =
+        editando && boletoInicial
+          ? await atualizarBoleto(boletoInicial.id, payload)
+          : await criarBoleto(payload);
+
+      if (!resultado.sucesso) {
+        setErro(resultado.erro || 'Ocorreu um erro ao salvar.');
+        setSalvando(false);
+        return;
+      }
+
+      if (onSucesso) {
+        onSucesso();
+      } else {
+        router.push('/');
+        router.refresh();
+      }
+    } catch (err) {
+      console.error(err);
+      setErro('Erro inesperado ao salvar a conta.');
       setSalvando(false);
     }
-  }
+  };
   return (
-    <>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void salvar(false);
-        }}
-        className="space-y-5 rounded-xl border border-slate-200 bg-white p-6"
-      >
-        <input
-          ref={inputLoteRef}
-          type="file"
-          multiple
-          accept=".pdf,image/*"
-          className="hidden"
-          onChange={(e) => {
-            const files = e.target.files;
-            void aoSelecionarVariosArquivos(files).finally(() => {
-              if (inputLoteRef.current) inputLoteRef.current.value = "";
-            });
-          }}
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-          <div className="text-xs text-slate-600">
-            <p className="font-semibold text-slate-800">
-              Tem vários boletos do dia?
-            </p>
-            <p>
-              Selecione todos os PDFs de uma vez — cada um será salvo
-              separadamente.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={lendoLote || salvando}
-            onClick={() => inputLoteRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#131F33] disabled:opacity-60"
-          >
-            {lendoLote ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Files className="h-4 w-4" />
-            )}
-            {itensLote.length > 0
-              ? "Adicionar mais PDFs ao lote"
-              : "Anexar vários PDFs de uma vez"}
-          </button>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {/* Anexo do Boleto / Conta com leitura automática */}
+      <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold text-slate-800">
+            Anexo da Conta ou Boleto
+          </span>
+          <span className="inline-flex items-center gap-1 text-xs text-blue-600 font-medium">
+            <Sparkles className="w-3.5 h-3.5" />
+            Leitura automática de PDF/Foto
+          </span>
         </div>
 
-        {lendoLote && (
-          <p className="flex items-center gap-2 rounded-lg bg-sky-50 px-3 py-2 text-xs font-medium text-sky-900">
-            <Loader2 className="h-4 w-4 animate-spin text-[#1B2B44]" />
-            {progressoLote || "Lendo arquivos selecionados..."}
-          </p>
-        )}
+        <UploadArquivo
+          label="Anexar PDF, foto ou escanear com a câmera"
+          arquivoAtualNome={arquivoSelecionado ? arquivoSelecionado.name : arquivoExistenteNome}
+          onSelecionarArquivo={handleSelecionarArquivoBoleto}
+          permitirScanner={true}
+          tituloScanner="Escanear Boleto ou Conta"
+          prefixoScanner="boleto"
+        />
 
-        {itensLote.length > 0 ? (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-semibold text-slate-800">
-                {itensLote.length}{" "}
-                {itensLote.length === 1
-                  ? "boleto pronto para salvar"
-                  : "boletos prontos para salvar"}
-              </p>
-              <button
-                type="button"
-                disabled={salvando}
-                onClick={() => setItensLote([])}
-                className="text-xs font-medium text-slate-500 hover:text-red-600"
-              >
-                Limpar lote e voltar ao individual
-              </button>
-            </div>
-
-            {itensLote.map((item, idx) => {
-              const fdsItem = item.vencimento
-                ? ehFimDeSemana(item.vencimento)
-                : false;
-              const proxUtilItem = fdsItem
-                ? proximoDiaUtil(item.vencimento)
-                : null;
-
-              return (
-                <div
-                  key={item.id}
-                  className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
-                >
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="rounded-md bg-[#1B2B44] px-2 py-0.5 text-xs font-semibold text-white">
-                        #{idx + 1}
-                      </span>
-                      <span className="truncate text-xs font-medium text-slate-700">
-                        {item.arquivo.name}
-                      </span>
-                      {item.lidoAuto && (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800">
-                          <Sparkles className="h-3 w-3" /> Lido
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={salvando}
-                      onClick={() => removerItemLote(item.id)}
-                      className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                      title="Remover este item do lote"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <label className="block md:col-span-2">
-                      <span className="mb-1 block text-xs font-medium text-slate-700">
-                        Descrição *
-                      </span>
-                      <input
-                        value={item.descricao}
-                        onChange={(e) =>
-                          atualizarItemLote(item.id, {
-                            descricao: e.target.value,
-                          })
-                        }
-                        className={inputClasse}
-                      />
-                    </label>
-
-                    <label className="block">
-                      <span className="mb-1 block text-xs font-medium text-slate-700">
-                        Fornecedor
-                      </span>
-                      <input
-                        value={item.fornecedor}
-                        onChange={(e) =>
-                          atualizarItemLote(item.id, {
-                            fornecedor: e.target.value,
-                          })
-                        }
-                        placeholder="Opcional"
-                        className={inputClasse}
-                      />
-                    </label>
-
-                    <label className="block">
-                      <span className="mb-1 block text-xs font-medium text-slate-700">
-                        Valor (R$) *
-                      </span>
-                      <input
-                        value={item.valor}
-                        onChange={(e) =>
-                          atualizarItemLote(item.id, { valor: e.target.value })
-                        }
-                        inputMode="decimal"
-                        placeholder="0,00"
-                        className={inputClasse}
-                      />
-                    </label>
-
-                    <label className="block">
-                      <span className="mb-1 block text-xs font-medium text-slate-700">
-                        Forma de pagamento *
-                      </span>
-                      <select
-                        value={item.formaPagamento}
-                        onChange={(e) =>
-                          atualizarItemLote(item.id, {
-                            formaPagamento: e.target.value as FormaPagamento,
-                          })
-                        }
-                        className={inputClasse}
-                      >
-                        <option value="boleto">Boleto</option>
-                        <option value="pix">Pix</option>
-                        <option value="cartao">Cartão</option>
-                        <option value="dinheiro">Dinheiro</option>
-                      </select>
-                    </label>
-
-                    <label className="block">
-                      <span className="mb-1 block text-xs font-medium text-slate-700">
-                        Data de vencimento *
-                      </span>
-                      <input
-                        type="date"
-                        value={item.vencimento}
-                        onChange={(e) =>
-                          atualizarItemLote(item.id, {
-                            vencimento: e.target.value,
-                            agendarDiaUtil: false,
-                          })
-                        }
-                        className={inputClasse}
-                      />
-                    </label>
-
-                    <label className="block md:col-span-2">
-                      <span className="mb-1 block text-xs font-medium text-slate-700">
-                        Linha digitável / código PIX
-                      </span>
-                      <input
-                        value={item.codigo}
-                        onChange={(e) =>
-                          atualizarItemLote(item.id, { codigo: e.target.value })
-                        }
-                        className={inputClasse}
-                      />
-                    </label>
-                  </div>
-
-                  {fdsItem && proxUtilItem && (
-                    <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                      <input
-                        type="checkbox"
-                        checked={item.agendarDiaUtil}
-                        onChange={(e) =>
-                          atualizarItemLote(item.id, {
-                            agendarDiaUtil: e.target.checked,
-                          })
-                        }
-                        className="h-4 w-4 rounded border-amber-400 text-[#1B2B44]"
-                      />
-                      <span>
-                        Vence no fim de semana — agendar no próximo dia útil (
-                        <strong>{formatarDataBR(proxUtilItem)}</strong>)
-                      </span>
-                    </label>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <>
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-medium text-slate-700">
-                  Arquivo do boleto (PDF ou Scanner)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setScannerAberto(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#131F33]"
-                >
-                  <Camera className="h-4 w-4" />
-                  Escanear documento (PDF)
-                </button>
-              </div>
-
-              <UploadArquivo
-                rotulo="Clique ou arraste um PDF / imagem já pronta"
-                arquivo={arquivo}
-                onChange={(file) => void aoEscolherArquivo(file)}
-              />
-            </div>
-
-            {lendoArquivo && (
-              <p className="flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700">
-                <Loader2 className="h-4 w-4 animate-spin text-[#1B2B44]" />
-                Lendo dados do documento...
-              </p>
-            )}
-
-            {avisoLeitura && (
-              <p className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-medium text-sky-900">
-                <Sparkles className="h-4 w-4 shrink-0 text-sky-600" />
-                {avisoLeitura}
-              </p>
-            )}
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="block md:col-span-2">
-                <span className="mb-1 block text-sm font-medium text-slate-700">
-                  Descrição *
-                </span>
-                <input
-                  value={descricao}
-                  onChange={(e) => setDescricao(e.target.value)}
-                  placeholder="Ex.: Vidro blindado - lote 12"
-                  className={inputClasse}
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block text-sm font-medium text-slate-700">
-                  Fornecedor
-                </span>
-                <input
-                  value={fornecedor}
-                  onChange={(e) => setFornecedor(e.target.value)}
-                  placeholder="Ex.: AGP"
-                  className={inputClasse}
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block text-sm font-medium text-slate-700">
-                  Valor (R$) *
-                </span>
-                <input
-                  value={valor}
-                  onChange={(e) => setValor(e.target.value)}
-                  inputMode="decimal"
-                  placeholder="0,00"
-                  className={inputClasse}
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block text-sm font-medium text-slate-700">
-                  Forma de pagamento *
-                </span>
-                <select
-                  value={formaPagamento}
-                  onChange={(e) =>
-                    setFormaPagamento(e.target.value as FormaPagamento)
-                  }
-                  className={inputClasse}
-                >
-                  <option value="boleto">Boleto</option>
-                  <option value="pix">Pix</option>
-                  <option value="cartao">Cartão</option>
-                  <option value="dinheiro">Dinheiro</option>
-                </select>
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block text-sm font-medium text-slate-700">
-                  Data de vencimento *
-                </span>
-                <input
-                  type="date"
-                  value={vencimento}
-                  onChange={(e) => {
-                    setVencimento(e.target.value);
-                    setAgendarDiaUtil(false);
-                  }}
-                  className={inputClasse}
-                />
-              </label>
-
-              <label className="block md:col-span-2">
-                <span className="mb-1 block text-sm font-medium text-slate-700">
-                  Linha digitável / código
-                </span>
-                <input
-                  value={codigo}
-                  onChange={(e) => aoDigitarCodigo(e.target.value)}
-                  placeholder="Preenchido automaticamente pelo PDF"
-                  className={inputClasse}
-                />
-              </label>
-            </div>
-
-            {fimDeSemana && dataSugerida && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-                  <div className="space-y-2">
-                    <p className="font-medium">
-                      Este vencimento cai em um fim de semana ({nomeDiaSemana(getDay(deISO(vencimento)))}).
-                    </p>
-                    <label className="flex cursor-pointer items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={agendarDiaUtil}
-                        onChange={(e) => setAgendarDiaUtil(e.target.checked)}
-                        className="h-4 w-4 rounded border-amber-400 text-[#1B2B44] focus:ring-[#1B2B44]"
-                      />
-                      <span>
-                        Agendar pagamento no próximo dia útil (<strong>{formatarDataBR(dataSugerida)}</strong>)
-                      </span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium text-slate-700">
-                Observações
-              </span>
-              <textarea
-                rows={2}
-                value={observacoes}
-                onChange={(e) => setObservacoes(e.target.value)}
-                placeholder="Anotações internas opcionais"
-                className={inputClasse}
+        {(arquivoSelecionado || arquivoExistenteNome) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <label
+              className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border transition cursor-pointer ${
+                juntandoPdf
+                  ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-wait'
+                  : 'bg-white text-blue-700 border-blue-200 hover:bg-blue-50 shadow-sm'
+              }`}
+            >
+              {juntandoPdf ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Juntando páginas em PDF...
+                </>
+              ) : (
+                <>
+                  <FilePlus2 className="w-3.5 h-3.5" />
+                  + Anexar outra página (PDF ou foto)
+                </>
+              )}
+              <input
+                type="file"
+                accept="application/pdf,image/*"
+                disabled={juntandoPdf || salvando}
+                onChange={handleAnexarPaginaExtra}
+                className="hidden"
               />
             </label>
-          </>
+            <span className="text-[11px] text-slate-500">
+              Junta automaticamente frente/verso ou 2ª página no mesmo PDF
+            </span>
+          </div>
         )}
 
-        {erro && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{erro}</p>}
-
-        {sucesso && (
-          <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-            <CheckCircle2 className="h-4 w-4" />
-            {sucesso}
-          </p>
+        {lendoBoleto && (
+          <div className="flex items-center gap-2 text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <span>Analisando documento para preencher valor, vencimento e código de barras...</span>
+          </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+        {mensagemLeitura && (
+          <div
+            className={`flex items-start gap-2 text-xs rounded-lg px-3 py-2 border ${
+              mensagemLeitura.tipo === 'sucesso'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-amber-50 text-amber-800 border-amber-200'
+            }`}
+          >
+            {mensagemLeitura.tipo === 'sucesso' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+            )}
+            <span>{mensagemLeitura.texto}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Dados Principais: Pago a e Valor */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">
+            Pago a <span className="text-red-500">*</span>
+          </label>
+          <input
+            type="text"
+            required
+            value={fornecedor}
+            onChange={(e) => setFornecedor(e.target.value)}
+            placeholder="Ex: Enel, Despachante, Oficina..."
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">
+            Valor (R$) <span className="text-red-500">*</span>
+          </label>
+          <div className="relative">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-slate-400 font-medium">
+              R$
+            </span>
+            <input
+              type="text"
+              inputMode="numeric"
+              required
+              value={valorTexto}
+              onChange={handleValorChange}
+              placeholder="0,00"
+              className="w-full pl-10 pr-3.5 py-2.5 text-sm font-semibold rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Veículo / Placa e Descrição */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label className="flex items-center gap-1.5 text-sm font-medium text-slate-700 mb-1">
+            <Car className="w-4 h-4 text-sky-600" />
+            Veículo / Placa <span className="text-xs font-normal text-slate-400">(opcional)</span>
+          </label>
+          <input
+            type="text"
+            value={veiculoPlaca}
+            onChange={(e) => setVeiculoPlaca(e.target.value.toUpperCase())}
+            placeholder="Ex: CRETA - ABC1D23 ou BYD KING"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">
+            Descrição / Referência
+          </label>
+          <input
+            type="text"
+            value={descricao}
+            onChange={(e) => setDescricao(e.target.value)}
+            placeholder="Ex: IPVA, Documento, Parcela 2/3, Revisão..."
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+          />
+        </div>
+      </div>
+      {/* Datas: Vencimento e Previsão de Pagamento */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">
+            Data de Vencimento <span className="text-red-500">*</span>
+          </label>
+          <input
+            type="date"
+            required
+            value={dataVencimento}
+            onChange={(e) => handleVencimentoChange(e.target.value)}
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+          />
+        </div>
+
+        <div>
+          <label className="flex items-center justify-between text-sm font-medium text-slate-700 mb-1">
+            <span>Previsão de Pagamento</span>
+            {dataPrevista !== dataVencimento && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">
+                <CalendarClock className="w-3 h-3" />
+                Agendado
+              </span>
+            )}
+          </label>
+          <input
+            type="date"
+            required
+            value={dataPrevista}
+            onChange={(e) => {
+              setDataPrevista(e.target.value);
+              setDataPrevistaAlteradaManualmente(true);
+            }}
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+          />
+        </div>
+      </div>
+
+      {dataPrevista !== dataVencimento && (
+        <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 text-xs text-indigo-800 flex items-center gap-2">
+          <CalendarClock className="w-4 h-4 text-indigo-600 shrink-0" />
+          <span>
+            Esta conta aparecerá no calendário no dia{' '}
+            <strong>{formatarDataBR(dataPrevista)}</strong> (vencimento original em{' '}
+            <strong>{formatarDataBR(dataVencimento)}</strong>).
+          </span>
+        </div>
+      )}
+
+      {/* Categoria e Código de Barras */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">
+            Categoria
+          </label>
+          <input
+            type="text"
+            list="categorias-lista"
+            value={categoria}
+            onChange={(e) => setCategoria(e.target.value)}
+            placeholder="Selecione ou digite..."
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+          />
+          <datalist id="categorias-lista">
+            {CATEGORIAS_SUGERIDAS.map((cat) => (
+              <option key={cat} value={cat} />
+            ))}
+          </datalist>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">
+            Código de Barras / Linha Digitável
+          </label>
+          <input
+            type="text"
+            value={codigoBarras}
+            onChange={(e) => setCodigoBarras(e.target.value)}
+            placeholder="Opcional"
+            className="w-full px-3.5 py-2.5 text-sm font-mono rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+          />
+        </div>
+      </div>
+
+      {/* Observações */}
+      <div>
+        <label className="block text-sm font-medium text-slate-700 mb-1">
+          Observações
+        </label>
+        <textarea
+          rows={2}
+          value={observacoes}
+          onChange={(e) => setObservacoes(e.target.value)}
+          placeholder="Anotações extras sobre esta conta..."
+          className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition resize-none"
+        />
+      </div>
+
+      {/* Opção de cadastrar já como paga (retroativo) */}
+      <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-3">
+        <label className="flex items-center gap-2.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={jaPago}
+            onChange={(e) => setJaPago(e.target.checked)}
+            className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300"
+          />
+          <span className="text-sm font-medium text-slate-800">
+            Esta conta já foi paga (cadastrar como paga)
+          </span>
+        </label>
+
+        {jaPago && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-emerald-200/70">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Data do Pagamento
+              </label>
+              <input
+                type="date"
+                required={jaPago}
+                value={dataPagamento}
+                onChange={(e) => setDataPagamento(e.target.value)}
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:border-emerald-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <UploadArquivo
+                label="Comprovante de Pagamento (opcional)"
+                arquivoAtualNome={
+                  comprovanteSelecionado
+                    ? comprovanteSelecionado.name
+                    : comprovanteExistenteNome
+                }
+                onSelecionarArquivo={(file) => {
+                  setComprovanteSelecionado(file);
+                  if (!file) {
+                    setComprovanteExistenteNome(null);
+                    setComprovanteExistentePath(null);
+                    setComprovanteExistenteTipo(null);
+                  }
+                }}
+                permitirScanner={true}
+                tituloScanner="Escanear Comprovante de Pagamento"
+                prefixoScanner="comprovante"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {erro && (
+        <div className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{erro}</span>
+        </div>
+      )}
+
+      {/* Botões de Ação */}
+      <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-200">
+        {onCancelar ? (
           <button
             type="button"
+            onClick={onCancelar}
             disabled={salvando}
-            onClick={() => router.push("/")}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            className="px-4 py-2.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition"
           >
             Cancelar
           </button>
-
-          {itensLote.length === 0 && (
-            <button
-              type="button"
-              disabled={salvando}
-              onClick={() => void salvar(true)}
-              className="rounded-lg border border-[#1B2B44] bg-white px-4 py-2 text-sm font-medium text-[#1B2B44] hover:bg-slate-50 disabled:opacity-60"
-            >
-              Salvar e lançar outro
-            </button>
-          )}
-
+        ) : (
           <button
-            type="submit"
-            disabled={salvando || lendoLote}
-            className="flex items-center gap-1.5 rounded-lg bg-[#1B2B44] px-4 py-2 text-sm font-medium text-white hover:bg-[#131F33] disabled:opacity-60"
+            type="button"
+            onClick={() => router.back()}
+            disabled={salvando}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition"
           >
-            {salvando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {salvando && progressoLote
-              ? progressoLote
-              : itensLote.length > 0
-                ? `Salvar todos os ${itensLote.length} boletos`
-                : "Salvar boleto"}
+            <ArrowLeft className="w-4 h-4" />
+            Voltar
           </button>
-        </div>
-      </form>
+        )}
 
-      <ScannerDocumentoModal
-        aberto={scannerAberto}
-        onFechar={() => setScannerAberto(false)}
-        onConcluir={(pdfFile, imgRecortada) => void aoEscolherArquivo(pdfFile, imgRecortada)}
-      />
-    </>
+        <button
+          type="submit"
+          disabled={salvando || lendoBoleto || juntandoPdf}
+          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-xl shadow-sm transition"
+        >
+          {salvando ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Salvando...
+            </>
+          ) : (
+            <>
+              <Save className="w-4 h-4" />
+              {editando ? 'Salvar Alterações' : 'Cadastrar Conta'}
+            </>
+          )}
+        </button>
+      </div>
+    </form>
   );
 }
+
