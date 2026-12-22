@@ -54,7 +54,7 @@ export async function criarBoleto(
 
   if (error) {
     console.error('Erro ao criar boleto:', error);
-    return { ok: false, sucesso: false, erro: 'Não foi possível salvar a conta. Tente novamente.' };
+    return { ok: false, sucesso: false, erro: `Erro do banco: ${error.message}` };
   }
 
   revalidatePath('/');
@@ -103,7 +103,7 @@ export async function criarBoletosRecorrentes(
 
   if (error) {
     console.error('Erro ao criar boletos recorrentes:', error);
-    return { ok: false, sucesso: false, erro: 'Não foi possível gerar as contas recorrentes. Tente novamente.' };
+    return { ok: false, sucesso: false, erro: `Erro do banco: ${error.message}` };
   }
 
   revalidatePath('/');
@@ -142,7 +142,7 @@ export async function atualizarBoleto(
 
   if (error) {
     console.error('Erro ao atualizar boleto:', error);
-    return { ok: false, sucesso: false, erro: 'Não foi possível atualizar os dados.' };
+    return { ok: false, sucesso: false, erro: `Erro do banco: ${error.message}` };
   }
 
   revalidatePath('/');
@@ -172,7 +172,7 @@ export async function marcarComoPago(
 
   if (error) {
     console.error('Erro ao marcar como pago:', error);
-    return { ok: false, sucesso: false, erro: 'Não foi possível registrar o pagamento.' };
+    return { ok: false, sucesso: false, erro: `Erro do banco: ${error.message}` };
   }
 
   revalidatePath('/');
@@ -202,7 +202,7 @@ export async function desfazerPagamento(
 
   if (error) {
     console.error('Erro ao desfazer pagamento:', error);
-    return { ok: false, sucesso: false, erro: 'Não foi possível desfazer o pagamento.' };
+    return { ok: false, sucesso: false, erro: `Erro do banco: ${error.message}` };
   }
 
   revalidatePath('/');
@@ -240,7 +240,7 @@ export async function transferirData(
 
   if (error) {
     console.error('Erro ao transferir data:', error);
-    return { ok: false, sucesso: false, erro: 'Não foi possível transferir a data.' };
+    return { ok: false, sucesso: false, erro: `Erro do banco: ${error.message}` };
   }
 
   revalidatePath('/');
@@ -266,7 +266,7 @@ export async function transferirDiaParaDiaUtil(
 
   if (error) {
     console.error('Erro ao transferir dia para dia útil:', error);
-    return { ok: false, erro: 'Não foi possível transferir os boletos para o próximo dia útil.' };
+    return { ok: false, erro: `Erro do banco: ${error.message}` };
   }
 
   revalidatePath('/');
@@ -288,7 +288,7 @@ export async function excluirBoleto(
 
   if (error) {
     console.error('Erro ao excluir boleto:', error);
-    return { ok: false, sucesso: false, erro: 'Não foi possível excluir a conta.' };
+    return { ok: false, sucesso: false, erro: `Erro do banco: ${error.message}` };
   }
 
   revalidatePath('/');
@@ -317,7 +317,7 @@ export async function duplicarParaProximoMes(
 
   if (error) {
     console.error('Erro ao duplicar boleto:', error);
-    return { ok: false, sucesso: false, erro: 'Não foi possível duplicar para o próximo mês.' };
+    return { ok: false, sucesso: false, erro: `Erro do banco: ${error.message}` };
   }
 
   revalidatePath('/');
