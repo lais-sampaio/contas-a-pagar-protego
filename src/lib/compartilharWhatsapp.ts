@@ -78,7 +78,7 @@ export async function compartilharListaComAnexos(
     const mensagemFinal =
       linksAnexos.length > 0 ? `${textoMensagem}\n\n${linksAnexos.join('\n')}` : textoMensagem;
 
-    const urlWhatsapp = `https://wa.me{encodeURIComponent(mensagemFinal)}`;
+    const urlWhatsapp = 'https://wa.me' + encodeURIComponent(mensagemFinal);
     window.open(urlWhatsapp, '_blank', 'noopener,noreferrer');
     return {};
   } catch (err) {
