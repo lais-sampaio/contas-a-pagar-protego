@@ -43,7 +43,7 @@ export async function criarBoleto(
       categoria: limparTexto(dados.categoria),
       observacoes: limparTexto(dados.observacoes),
       status: dados.status || 'pendente',
-      data_pagamento: dados.data_pagamento || null,
+      pago_em: dados.data_pagamento || null,
       boleto_path: dados.boleto_path || null,
       boleto_nome: dados.boleto_nome || null,
       comprovante_path: dados.comprovante_path || null,
@@ -91,7 +91,7 @@ export async function criarBoletosRecorrentes(
       categoria: limparTexto(dados.categoria),
       observacoes: limparTexto(dados.observacoes),
       status: ehPrimeiro && dados.status === 'pago' ? 'pago' : 'pendente',
-      data_pagamento: ehPrimeiro && dados.status === 'pago' ? dados.data_pagamento || null : null,
+      pago_em: ehPrimeiro && dados.status === 'pago' ? dados.data_pagamento || null : null,
       boleto_path: ehPrimeiro ? dados.boleto_path || null : null,
       boleto_nome: ehPrimeiro ? dados.boleto_nome || null : null,
       comprovante_path: ehPrimeiro ? dados.comprovante_path || null : null,
@@ -132,7 +132,7 @@ export async function atualizarBoleto(
   if (dados.categoria !== undefined) payload.categoria = limparTexto(dados.categoria);
   if (dados.observacoes !== undefined) payload.observacoes = limparTexto(dados.observacoes);
   if (dados.status !== undefined) payload.status = dados.status;
-  if (dados.data_pagamento !== undefined) payload.data_pagamento = dados.data_pagamento;
+  if (dados.data_pagamento !== undefined) payload.pago_em = dados.data_pagamento;
   if (dados.boleto_path !== undefined) payload.boleto_path = dados.boleto_path;
   if (dados.boleto_nome !== undefined) payload.boleto_nome = dados.boleto_nome;
   if (dados.comprovante_path !== undefined) payload.comprovante_path = dados.comprovante_path;
@@ -159,7 +159,7 @@ export async function marcarComoPago(
 
   const payload: Record<string, unknown> = {
     status: 'pago',
-    data_pagamento: dataPagamento,
+    pago_em: dataPagamento,
     updated_at: new Date().toISOString(),
   };
 
@@ -193,7 +193,7 @@ export async function desfazerPagamento(
     .from('boletos')
     .update({
       status: 'pendente',
-      data_pagamento: null,
+      pago_em: null,
       comprovante_path: null,
       comprovante_nome: null,
       updated_at: new Date().toISOString(),
