@@ -423,4 +423,5 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
     </section>
   );
 }
+
 export default ResumoDoMes;
