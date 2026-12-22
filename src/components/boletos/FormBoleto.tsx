@@ -19,9 +19,9 @@ import {
   atualizarBoleto,
 } from '@/lib/actions/boletos';
 import { uploadArquivoBoleto, removerArquivo } from '@/lib/storage';
-import { UploadArquivo } from './UploadArquivo';
-import { hojeISO, formatarDataBR } from '@/lib/datas';
-import { juntarPdfs } from '@/lib/juntarPdfs';
+import UploadArquivo from './UploadArquivo';
+import { hojeISO, formatarData } from '@/lib/datas';
+import { juntarArquivosEmPdf } from '@/lib/juntarPdfs';
 
 interface FormBoletoProps {
   boletoInicial?: Boleto;
@@ -246,7 +246,7 @@ export function FormBoleto({
         throw new Error('Nenhum arquivo base encontrado para juntar.');
       }
 
-      const pdfUnificado = await juntarPdfs([arquivoBase, arquivoExtra], arquivoBase.name);
+      const pdfUnificado = await juntarArquivosEmPdf([arquivoBase, arquivoExtra], arquivoBase.name);
       setArquivoSelecionado(pdfUnificado);
       setMensagemLeitura({
         tipo: 'sucesso',
@@ -615,8 +615,8 @@ export function FormBoleto({
           <CalendarClock className="w-4 h-4 text-indigo-600 shrink-0" />
           <span>
             Esta conta aparecerá no calendário no dia{' '}
-            <strong>{formatarDataBR(dataPrevista)}</strong> (vencimento original em{' '}
-            <strong>{formatarDataBR(dataVencimento)}</strong>).
+            <strong>{formatarData(dataPrevista)}</strong> (vencimento original em{' '}
+            <strong>{formatarData(dataVencimento)}</strong>).
           </span>
         </div>
       )}
