@@ -786,4 +786,5 @@ export function FormBoleto({
     </form>
   );
 }
+export default ResumoDoMes;
 
