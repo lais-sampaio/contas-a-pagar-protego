@@ -43,17 +43,20 @@ function formatarDataBR(iso: string): string {
 interface ResumoDoMesProps {
   boletos: Boleto[];
   ano: number;
-  mes: number;
+  mes?: number;
 }
 
 type FiltroRelatorio = 'todos' | 'pagos' | 'pendentes' | 'atrasados';
 
-export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
+export default function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
   const [relatorioAberto, setRelatorioAberto] = useState(false);
   const [filtro, setFiltro] = useState<FiltroRelatorio>('todos');
   const [busca, setBusca] = useState('');
   const [boletoSelecionado, setBoletoSelecionado] = useState<Boleto | null>(null);
   const [compartilhando, setCompartilhando] = useState(false);
+
+  const ehAnual = mes === undefined;
+  const tituloPeriodo = ehAnual ? `Ano de ${ano}` : `${NOMES_MESES[mes] ?? ''} de ${ano}`;
 
   const resumo = useMemo(() => {
     let totalGeral = 0;
@@ -133,8 +136,7 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
             ? 'Contas Atrasadas'
             : 'Relatório Geral';
 
-    const nomeMes = NOMES_MESES[mes] || NOMES_MESES[mes - 1] || '';
-    const titulo = `${rotuloFiltro} - ${nomeMes} ${ano}`;
+    const titulo = `${rotuloFiltro} - ${tituloPeriodo}`;
     await compartilharListaComAnexos(titulo, boletosFiltrados);
     setCompartilhando(false);
   };
@@ -148,7 +150,7 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Total do Mês
+              {ehAnual ? 'Total do Ano' : 'Total do Mês'}
             </span>
             <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
               <Wallet className="w-4 h-4" />
@@ -253,10 +255,10 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
         >
           <div>
             <h3 className="font-bold text-slate-900 text-sm sm:text-base">
-              Relatório Detalhado de {NOMES_MESES[mes] || NOMES_MESES[mes - 1]} de {ano}
+              Relatório Detalhado de {tituloPeriodo}
             </h3>
             <p className="text-xs text-slate-500">
-              Clique para visualizar, filtrar ou compartilhar todas as contas do mês
+              Clique para visualizar, filtrar ou compartilhar todas as contas do período
             </p>
           </div>
           <div className="flex items-center gap-2 text-slate-500">
@@ -423,5 +425,3 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
     </section>
   );
 }
-
-export default ResumoDoMes;
