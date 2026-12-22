@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react';
 import { Search, X } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
-import { CalendarioMensal } from './CalendarioMensal';
+import CalendarioMensal from './CalendarioMensal';
 
 interface VisaoCalendarioComBuscaProps {
   ano: number;
