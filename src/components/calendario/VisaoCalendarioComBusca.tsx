@@ -3,17 +3,34 @@
 import { useState, useMemo } from 'react';
 import { Search, X } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
+import { DiaGrade } from '@/lib/datas';
 import CalendarioMensal from './CalendarioMensal';
+import ResumoDoMes from './ResumoDoMes';
 
 interface VisaoCalendarioComBuscaProps {
+  grade: DiaGrade[];
+  boletos: Boleto[];
   ano: number;
   mes: number;
-  boletos: Boleto[];
+  hoje: string;
+  diaSelecionado: string | null;
 }
 
-export function VisaoCalendarioComBusca({ ano, mes, boletos }: VisaoCalendarioComBuscaProps) {
+export default function VisaoCalendarioComBusca({
+  grade,
+  boletos,
+  ano,
+  mes,
+  hoje,
+  diaSelecionado,
+}: VisaoCalendarioComBuscaProps) {
   const [termoBusca, setTermoBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState<'todos' | 'pendentes' | 'pagos'>('todos');
+
+  const boletosDoMes = useMemo(() => {
+    const prefixoMes = `${ano}-${String(mes + 1).padStart(2, '0')}`;
+    return boletos.filter((b) => b.data_pagamento_prevista.startsWith(prefixoMes));
+  }, [boletos, ano, mes]);
 
   const boletosFiltrados = useMemo(() => {
     const termo = termoBusca.trim().toLowerCase();
@@ -24,8 +41,8 @@ export function VisaoCalendarioComBusca({ ano, mes, boletos }: VisaoCalendarioCo
 
       if (!termo) return true;
 
-      const valorFormatado = boleto.valor.toFixed(2).replace('.', ',');
-      const valorPonto = boleto.valor.toFixed(2);
+      const valorFormatado = Number(boleto.valor).toFixed(2).replace('.', ',');
+      const valorPonto = Number(boleto.valor).toFixed(2);
 
       return (
         boleto.fornecedor.toLowerCase().includes(termo) ||
@@ -43,6 +60,8 @@ export function VisaoCalendarioComBusca({ ano, mes, boletos }: VisaoCalendarioCo
 
   return (
     <div className="space-y-4">
+      <ResumoDoMes boletos={boletosDoMes} ano={ano} mes={mes} />
+
       <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -75,7 +94,7 @@ export function VisaoCalendarioComBusca({ ano, mes, boletos }: VisaoCalendarioCo
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Todos ({boletos.length})
+            Todos ({boletosDoMes.length})
           </button>
           <button
             type="button"
@@ -105,8 +124,7 @@ export function VisaoCalendarioComBusca({ ano, mes, boletos }: VisaoCalendarioCo
       {temFiltroAtivo && (
         <div className="flex items-center justify-between text-xs text-slate-600 px-1">
           <span>
-            Mostrando <strong>{boletosFiltrados.length}</strong> de <strong>{boletos.length}</strong>{' '}
-            conta(s) no calendário
+            Mostrando <strong>{boletosFiltrados.length}</strong> conta(s) filtrada(s) no calendário
           </span>
           <button
             type="button"
@@ -121,9 +139,14 @@ export function VisaoCalendarioComBusca({ ano, mes, boletos }: VisaoCalendarioCo
         </div>
       )}
 
-      <CalendarioMensal ano={ano} mes={mes} boletos={boletosFiltrados} />
+      <CalendarioMensal
+        grade={grade}
+        boletos={boletosFiltrados}
+        ano={ano}
+        mes={mes}
+        hoje={hoje}
+        diaSelecionado={diaSelecionado}
+      />
     </div>
   );
 }
-
-export default VisaoCalendarioComBusca;
