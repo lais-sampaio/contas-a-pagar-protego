@@ -11,8 +11,6 @@ import {
   ArrowLeft,
   CalendarClock,
   FilePlus2,
-  Car,
-  Repeat,
 } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
 import {
@@ -75,17 +73,14 @@ export function FormBoleto({
   const [categoria, setCategoria] = useState(boletoInicial?.categoria || '');
   const [observacoes, setObservacoes] = useState(boletoInicial?.observacoes || '');
 
-  // Recorrência mensal (conta fixa)
   const [repetirMensal, setRepetirMensal] = useState(false);
   const [quantidadeMeses, setQuantidadeMeses] = useState(12);
 
-  // Cadastro retroativo (conta que já foi paga)
   const [jaPago, setJaPago] = useState(boletoInicial?.status === 'pago');
   const [dataPagamento, setDataPagamento] = useState(
     boletoInicial?.data_pagamento || hojeISO()
   );
 
-  // Arquivo principal (boleto/conta)
   const [arquivoSelecionado, setArquivoSelecionado] = useState<File | null>(null);
   const [arquivoExistenteNome, setArquivoExistenteNome] = useState<string | null>(
     boletoInicial?.arquivo_nome || null
@@ -97,7 +92,6 @@ export function FormBoleto({
     boletoInicial?.arquivo_tipo || null
   );
 
-  // Comprovante de pagamento
   const [comprovanteSelecionado, setComprovanteSelecionado] = useState<File | null>(null);
   const [comprovanteExistenteNome, setComprovanteExistenteNome] = useState<string | null>(
     boletoInicial?.comprovante_nome || null
@@ -515,8 +509,8 @@ export function FormBoleto({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="flex items-center gap-1.5 text-sm font-medium text-slate-700 mb-1">
-            <Car className="w-4 h-4 text-sky-600" />
-            Veículo / Placa <span className="text-xs font-normal text-slate-400">(opcional)</span>
+            <span>🚗 Veículo / Placa</span>
+            <span className="text-xs font-normal text-slate-400">(opcional)</span>
           </label>
           <input
             type="text"
@@ -589,8 +583,7 @@ export function FormBoleto({
               className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
             />
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-              <Repeat className="w-4 h-4 text-blue-600" />
-              Repetir todos os meses (conta fixa)
+              🔄 Repetir todos os meses (conta fixa)
             </span>
           </label>
 
