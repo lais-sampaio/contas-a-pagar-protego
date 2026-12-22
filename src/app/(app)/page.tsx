@@ -1,6 +1,7 @@
 import { gradeDoMes, hojeISO, parseMesParam } from "@/lib/datas";
 import { buscarBoletosPeriodo } from "@/lib/queries/boletos";
 import NavegacaoPeriodo from "@/components/calendario/NavegacaoPeriodo";
+import ResumoDoMes from "@/components/calendario/ResumoDoMes";
 import VisaoCalendarioComBusca from "@/components/calendario/VisaoCalendarioComBusca";
 
 interface Props {
@@ -21,6 +22,11 @@ export default async function PaginaCalendario({ searchParams }: Props) {
     grade[grade.length - 1].iso
   );
 
+  const prefixoMes = `${ano}-${String(mes + 1).padStart(2, "0")}`;
+  const boletosDoMes = boletos.filter((b) =>
+    b.data_pagamento_prevista.startsWith(prefixoMes)
+  );
+
   return (
     <div className="space-y-4">
       <NavegacaoPeriodo ano={ano} mes={mes} hoje={hoje} visao="mensal" />
@@ -30,6 +36,8 @@ export default async function PaginaCalendario({ searchParams }: Props) {
           Não foi possível carregar os boletos: {erro}
         </p>
       )}
+
+      <ResumoDoMes boletos={boletosDoMes} ano={ano} mes={mes} />
 
       <VisaoCalendarioComBusca
         grade={grade}
