@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { Boleto, BoletoFormData } from '@/types/boleto';
-import { removerArquivo } from '@/lib/storage';
+import { BUCKET } from '@/lib/constantes';
 
 function limparTexto(valor?: string | null) {
   if (!valor) return null;
@@ -25,27 +25,29 @@ export async function criarBoleto(
   dados: BoletoFormData
 ): Promise<{ sucesso: boolean; erro?: string; id?: string }> {
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   const { data, error } = await supabase
     .from('boletos')
     .insert({
+      user_id: user?.id,
       fornecedor: dados.fornecedor.trim(),
       veiculo_placa: limparTexto(dados.veiculo_placa),
       descricao: limparTexto(dados.descricao),
       valor: dados.valor,
       data_vencimento: dados.data_vencimento,
-      data_prevista_pagamento: dados.data_prevista_pagamento || dados.data_vencimento,
+      data_pagamento_prevista: dados.data_pagamento_prevista || dados.data_vencimento,
       codigo_barras: limparTexto(dados.codigo_barras),
       categoria: limparTexto(dados.categoria),
       observacoes: limparTexto(dados.observacoes),
       status: dados.status || 'pendente',
       data_pagamento: dados.data_pagamento || null,
-      arquivo_path: dados.arquivo_path || null,
-      arquivo_nome: dados.arquivo_nome || null,
-      arquivo_tipo: dados.arquivo_tipo || null,
+      boleto_path: dados.boleto_path || null,
+      boleto_nome: dados.boleto_nome || null,
       comprovante_path: dados.comprovante_path || null,
       comprovante_nome: dados.comprovante_nome || null,
-      comprovante_tipo: dados.comprovante_tipo || null,
     })
     .select('id')
     .single();
@@ -65,33 +67,35 @@ export async function criarBoletosRecorrentes(
   quantidadeMeses: number
 ): Promise<{ sucesso: boolean; erro?: string }> {
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   const totalMeses = Math.max(1, Math.min(60, quantidadeMeses));
 
   const registros = [];
   for (let i = 0; i < totalMeses; i++) {
     const ehPrimeiro = i === 0;
     const vencimentoMes = avancarMesesISO(dados.data_vencimento, i);
-    const previstaBase = dados.data_prevista_pagamento || dados.data_vencimento;
+    const previstaBase = dados.data_pagamento_prevista || dados.data_vencimento;
     const previstaMes = avancarMesesISO(previstaBase, i);
 
     registros.push({
+      user_id: user?.id,
       fornecedor: dados.fornecedor.trim(),
       veiculo_placa: limparTexto(dados.veiculo_placa),
       descricao: limparTexto(dados.descricao),
       valor: dados.valor,
       data_vencimento: vencimentoMes,
-      data_prevista_pagamento: previstaMes,
+      data_pagamento_prevista: previstaMes,
       codigo_barras: ehPrimeiro ? limparTexto(dados.codigo_barras) : null,
       categoria: limparTexto(dados.categoria),
       observacoes: limparTexto(dados.observacoes),
       status: ehPrimeiro && dados.status === 'pago' ? 'pago' : 'pendente',
       data_pagamento: ehPrimeiro && dados.status === 'pago' ? dados.data_pagamento || null : null,
-      arquivo_path: ehPrimeiro ? dados.arquivo_path || null : null,
-      arquivo_nome: ehPrimeiro ? dados.arquivo_nome || null : null,
-      arquivo_tipo: ehPrimeiro ? dados.arquivo_tipo || null : null,
+      boleto_path: ehPrimeiro ? dados.boleto_path || null : null,
+      boleto_nome: ehPrimeiro ? dados.boleto_nome || null : null,
       comprovante_path: ehPrimeiro ? dados.comprovante_path || null : null,
       comprovante_nome: ehPrimeiro ? dados.comprovante_nome || null : null,
-      comprovante_tipo: ehPrimeiro ? dados.comprovante_tipo || null : null,
     });
   }
 
@@ -121,20 +125,18 @@ export async function atualizarBoleto(
   if (dados.descricao !== undefined) payload.descricao = limparTexto(dados.descricao);
   if (dados.valor !== undefined) payload.valor = dados.valor;
   if (dados.data_vencimento !== undefined) payload.data_vencimento = dados.data_vencimento;
-  if (dados.data_prevista_pagamento !== undefined) {
-    payload.data_prevista_pagamento = dados.data_prevista_pagamento;
+  if (dados.data_pagamento_prevista !== undefined) {
+    payload.data_pagamento_prevista = dados.data_pagamento_prevista;
   }
   if (dados.codigo_barras !== undefined) payload.codigo_barras = limparTexto(dados.codigo_barras);
   if (dados.categoria !== undefined) payload.categoria = limparTexto(dados.categoria);
   if (dados.observacoes !== undefined) payload.observacoes = limparTexto(dados.observacoes);
   if (dados.status !== undefined) payload.status = dados.status;
   if (dados.data_pagamento !== undefined) payload.data_pagamento = dados.data_pagamento;
-  if (dados.arquivo_path !== undefined) payload.arquivo_path = dados.arquivo_path;
-  if (dados.arquivo_nome !== undefined) payload.arquivo_nome = dados.arquivo_nome;
-  if (dados.arquivo_tipo !== undefined) payload.arquivo_tipo = dados.arquivo_tipo;
+  if (dados.boleto_path !== undefined) payload.boleto_path = dados.boleto_path;
+  if (dados.boleto_nome !== undefined) payload.boleto_nome = dados.boleto_nome;
   if (dados.comprovante_path !== undefined) payload.comprovante_path = dados.comprovante_path;
   if (dados.comprovante_nome !== undefined) payload.comprovante_nome = dados.comprovante_nome;
-  if (dados.comprovante_tipo !== undefined) payload.comprovante_tipo = dados.comprovante_tipo;
 
   const { error } = await supabase.from('boletos').update(payload).eq('id', id);
 
@@ -151,7 +153,7 @@ export async function atualizarBoleto(
 export async function marcarComoPago(
   id: string,
   dataPagamento: string,
-  comprovante?: { path: string; nome: string; tipo: string }
+  comprovante?: { path: string; nome: string }
 ): Promise<{ sucesso: boolean; erro?: string }> {
   const supabase = await createClient();
 
@@ -164,7 +166,6 @@ export async function marcarComoPago(
   if (comprovante) {
     payload.comprovante_path = comprovante.path;
     payload.comprovante_nome = comprovante.nome;
-    payload.comprovante_tipo = comprovante.tipo;
   }
 
   const { error } = await supabase.from('boletos').update(payload).eq('id', id);
@@ -183,7 +184,7 @@ export async function desfazerPagamento(boleto: Boleto): Promise<{ sucesso: bool
   const supabase = await createClient();
 
   if (boleto.comprovante_path) {
-    await removerArquivo(boleto.comprovante_path);
+    await supabase.storage.from(BUCKET).remove([boleto.comprovante_path]);
   }
 
   const { error } = await supabase
@@ -193,7 +194,6 @@ export async function desfazerPagamento(boleto: Boleto): Promise<{ sucesso: bool
       data_pagamento: null,
       comprovante_path: null,
       comprovante_nome: null,
-      comprovante_tipo: null,
       updated_at: new Date().toISOString(),
     })
     .eq('id', boleto.id);
@@ -230,7 +230,7 @@ export async function transferirData(
   const { error } = await supabase
     .from('boletos')
     .update({
-      data_prevista_pagamento: novaDataPrevista,
+      data_pagamento_prevista: novaDataPrevista,
       observacoes: novasObs || null,
       updated_at: new Date().toISOString(),
     })
@@ -249,11 +249,9 @@ export async function transferirData(
 export async function excluirBoleto(boleto: Boleto): Promise<{ sucesso: boolean; erro?: string }> {
   const supabase = await createClient();
 
-  if (boleto.arquivo_path) {
-    await removerArquivo(boleto.arquivo_path);
-  }
-  if (boleto.comprovante_path) {
-    await removerArquivo(boleto.comprovante_path);
+  const caminhos = [boleto.boleto_path, boleto.comprovante_path].filter(Boolean) as string[];
+  if (caminhos.length > 0) {
+    await supabase.storage.from(BUCKET).remove(caminhos);
   }
 
   const { error } = await supabase.from('boletos').delete().eq('id', boleto.id);
@@ -272,12 +270,13 @@ export async function duplicarParaProximoMes(boleto: Boleto): Promise<{ sucesso:
   const supabase = await createClient();
 
   const { error } = await supabase.from('boletos').insert({
+    user_id: boleto.user_id,
     fornecedor: boleto.fornecedor,
     veiculo_placa: boleto.veiculo_placa || null,
     descricao: boleto.descricao,
     valor: boleto.valor,
     data_vencimento: avancarMesesISO(boleto.data_vencimento, 1),
-    data_prevista_pagamento: avancarMesesISO(boleto.data_prevista_pagamento, 1),
+    data_pagamento_prevista: avancarMesesISO(boleto.data_pagamento_prevista, 1),
     codigo_barras: null,
     categoria: boleto.categoria,
     observacoes: boleto.observacoes,
