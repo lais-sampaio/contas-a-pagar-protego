@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
 import { formatarMoeda } from '@/lib/formatadores';
-import { situacaoBoleto } from '@/lib/datas';
+import { situacaoBoleto, hojeISO } from '@/lib/datas';
 import { desfazerPagamento, excluirBoleto, duplicarParaProximoMes } from '@/lib/actions/boletos';
 import ModalPagamento from './ModalPagamento';
 import ModalTransferir from './ModalTransferir';
@@ -34,10 +34,12 @@ function formatarDataBR(iso: string): string {
 
 interface CardBoletoProps {
   boleto: Boleto;
+  hoje?: string;
 }
 
-export function CardBoleto({ boleto }: CardBoletoProps) {
+export function CardBoleto({ boleto, hoje }: CardBoletoProps) {
   const router = useRouter();
+  const dataHoje = hoje || hojeISO();
   const statusVisual = situacaoBoleto(boleto);
 
   const [modalPagamentoAberto, setModalPagamentoAberto] = useState(false);
@@ -51,6 +53,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
   const [erroAcao, setErroAcao] = useState<string | null>(null);
 
   const foiTransferido = boleto.data_pagamento_prevista !== boleto.data_vencimento;
+
   const badgeStatus = () => {
     switch (statusVisual) {
       case 'pago':
@@ -120,7 +123,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
     setProcessandoAcao('desfazer');
     const res = await desfazerPagamento(boleto);
     setProcessandoAcao(null);
-    if (!res.sucesso) {
+    if (!res.ok) {
       setErroAcao(res.erro || 'Erro ao desfazer pagamento.');
     } else {
       router.refresh();
@@ -132,7 +135,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
     setProcessandoAcao('duplicar');
     const res = await duplicarParaProximoMes(boleto);
     setProcessandoAcao(null);
-    if (!res.sucesso) {
+    if (!res.ok) {
       setErroAcao(res.erro || 'Erro ao duplicar conta.');
     } else {
       router.refresh();
@@ -144,7 +147,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
     setProcessandoAcao('excluir');
     const res = await excluirBoleto(boleto);
     setProcessandoAcao(null);
-    if (!res.sucesso) {
+    if (!res.ok) {
       setErroAcao(res.erro || 'Erro ao excluir conta.');
     } else {
       setModalExcluirAberto(false);
@@ -451,19 +454,26 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
           </div>
         </div>
       </div>
-            {modalPagamentoAberto && (
+
+      {modalPagamentoAberto && (
         <ModalPagamento
           boleto={boleto}
-          aberto={true}
-          onFechar={() => setModalPagamentoAberto(false)}
+          hoje={dataHoje}
+          onFechar={() => {
+            setModalPagamentoAberto(false);
+            router.refresh();
+          }}
         />
       )}
 
       {modalTransferirAberto && (
         <ModalTransferir
           boleto={boleto}
-          aberto={true}
-          onFechar={() => setModalTransferirAberto(false)}
+          hoje={dataHoje}
+          onFechar={() => {
+            setModalTransferirAberto(false);
+            router.refresh();
+          }}
         />
       )}
 
@@ -525,4 +535,3 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
 }
 
 export default CardBoleto;
-
