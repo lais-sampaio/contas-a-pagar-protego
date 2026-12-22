@@ -86,3 +86,19 @@ export async function compartilharListaComAnexos(
     return { erro: 'Não foi possível preparar o compartilhamento.' };
   }
 }
+export async function compartilharTodosPdfsWhatsapp(
+  diaISO: string,
+  boletos: Boleto[]
+): Promise<{ ok: true } | { ok: false; erro: string }> {
+  try {
+    const [ano, mes, dia] = diaISO.slice(0, 10).split('-');
+    const dataBR = `${dia}/${mes}/${ano}`;
+    await compartilharListaComAnexos(`Boletos do dia ${dataBR}`, boletos);
+    return { ok: true };
+  } catch (err: any) {
+    return {
+      ok: false,
+      erro: err?.message || 'Não foi possível preparar os PDFs para o WhatsApp.',
+    };
+  }
+}
