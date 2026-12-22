@@ -12,16 +12,60 @@ import {
   CalendarClock,
   FilePlus2,
 } from 'lucide-react';
+import { PDFDocument } from 'pdf-lib';
 import { Boleto } from '@/types/boleto';
 import {
   criarBoleto,
   criarBoletosRecorrentes,
   atualizarBoleto,
 } from '@/lib/actions/boletos';
-import { uploadArquivoBoleto, removerArquivo } from '@/lib/storage';
+import { enviarArquivo, removerArquivoEnviado } from '@/lib/storage';
 import UploadArquivo from './UploadArquivo';
-import { hojeISO, formatarData } from '@/lib/datas';
-import { juntarArquivosEmPdf } from '@/lib/juntarPdfs';
+import { hojeISO } from '@/lib/datas';
+
+function formatarDataBR(iso: string): string {
+  if (!iso) return '';
+  const [ano, mes, dia] = iso.slice(0, 10).split('-');
+  return `${dia}/${mes}/${ano}`;
+}
+
+async function unirArquivosPdf(arquivos: File[], nomeFinal: string): Promise<File> {
+  const pdfFinal = await PDFDocument.create();
+
+  for (const arq of arquivos) {
+    const bytes = await arq.arrayBuffer();
+    if (arq.type === 'application/pdf' || arq.name.toLowerCase().endsWith('.pdf')) {
+      const doc = await PDFDocument.load(bytes);
+      const paginas = await pdfFinal.copyPages(doc, doc.getPageIndices());
+      paginas.forEach((p) => pdfFinal.addPage(p));
+    } else if (arq.type.startsWith('image/')) {
+      const img =
+        arq.type === 'image/png'
+          ? await pdfFinal.embedPng(bytes)
+          : await pdfFinal.embedJpg(bytes);
+      const pageW = 595.28;
+      const pageH = 841.89;
+      const margem = 20;
+      const ratio = Math.min(
+        (pageW - margem * 2) / img.width,
+        (pageH - margem * 2) / img.height
+      );
+      const w = img.width * ratio;
+      const h = img.height * ratio;
+      const pagina = pdfFinal.addPage([pageW, pageH]);
+      pagina.drawImage(img, {
+        x: (pageW - w) / 2,
+        y: (pageH - h) / 2,
+        width: w,
+        height: h,
+      });
+    }
+  }
+
+  const pdfBytes = await pdfFinal.save();
+  const nomeLimpo = nomeFinal.replace(/\.[^/.]+$/, '') + '.pdf';
+  return new File([pdfBytes as BlobPart], nomeLimpo, { type: 'application/pdf' });
+}
 
 interface FormBoletoProps {
   boletoInicial?: Boleto;
@@ -61,12 +105,12 @@ export function FormBoleto({
     boletoInicial?.data_vencimento || dataPadrao || hojeISO()
   );
   const [dataPrevista, setDataPrevista] = useState(
-    boletoInicial?.data_prevista_pagamento || dataPadrao || hojeISO()
+    boletoInicial?.data_pagamento_prevista || dataPadrao || hojeISO()
   );
   const [dataPrevistaAlteradaManualmente, setDataPrevistaAlteradaManualmente] = useState(
     Boolean(
       boletoInicial &&
-        boletoInicial.data_prevista_pagamento !== boletoInicial.data_vencimento
+        boletoInicial.data_pagamento_prevista !== boletoInicial.data_vencimento
     )
   );
   const [codigoBarras, setCodigoBarras] = useState(boletoInicial?.codigo_barras || '');
@@ -83,13 +127,10 @@ export function FormBoleto({
 
   const [arquivoSelecionado, setArquivoSelecionado] = useState<File | null>(null);
   const [arquivoExistenteNome, setArquivoExistenteNome] = useState<string | null>(
-    boletoInicial?.arquivo_nome || null
+    boletoInicial?.boleto_nome || null
   );
   const [arquivoExistentePath, setArquivoExistentePath] = useState<string | null>(
-    boletoInicial?.arquivo_path || null
-  );
-  const [arquivoExistenteTipo, setArquivoExistenteTipo] = useState<string | null>(
-    boletoInicial?.arquivo_tipo || null
+    boletoInicial?.boleto_path || null
   );
 
   const [comprovanteSelecionado, setComprovanteSelecionado] = useState<File | null>(null);
@@ -98,9 +139,6 @@ export function FormBoleto({
   );
   const [comprovanteExistentePath, setComprovanteExistentePath] = useState<string | null>(
     boletoInicial?.comprovante_path || null
-  );
-  const [comprovanteExistenteTipo, setComprovanteExistenteTipo] = useState<string | null>(
-    boletoInicial?.comprovante_tipo || null
   );
 
   const [lendoBoleto, setLendoBoleto] = useState(false);
@@ -147,7 +185,6 @@ export function FormBoleto({
     if (!file) {
       setArquivoExistenteNome(null);
       setArquivoExistentePath(null);
-      setArquivoExistenteTipo(null);
       return;
     }
 
@@ -238,7 +275,7 @@ export function FormBoleto({
         }
         const blob = await resp.blob();
         arquivoBase = new File([blob], arquivoExistenteNome || 'boleto.pdf', {
-          type: arquivoExistenteTipo || blob.type || 'application/pdf',
+          type: blob.type || 'application/pdf',
         });
       }
 
@@ -246,7 +283,154 @@ export function FormBoleto({
         throw new Error('Nenhum arquivo base encontrado para juntar.');
       }
 
-      const pdfUnificado = await juntarArquivosEmPdf([arquivoBase, arquivoExtra], arquivoBase.name);
+      const pdfUnificado = await unirArquivosPdf([arquivoBase, arquivoExtra], arquivoBase.name);
+      setArquivoSelecionado(pdfUnificado);
+      setMensagemLeitura({
+        tipo: 'sucesso',
+        texto: `Página "${arquivoExtra.name}" anexada! O arquivo agora possui todas as páginas juntas em PDF.`,
+      });
+    } catch (err: any) {
+      console.error('Erro ao juntar páginas:', err);
+      setErro(err?.message || 'Não foi possível juntar a nova página ao arquivo.');
+    } finally {
+      setJuntandoPdf(false);
+    }
+  };
+  const handleValorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const apenasDigitos = e.target.value.replace(/\D/g, '');
+    if (!apenasDigitos) {
+      setValorTexto('');
+      return;
+    }
+    const numero = parseInt(apenasDigitos, 10) / 100;
+    setValorTexto(
+      numero.toLocaleString('pt-BR', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })
+    );
+  };
+
+  const converterValorParaNumero = (texto: string): number => {
+    if (!texto) return 0;
+    const limpo = texto.replace(/\./g, '').replace(',', '.');
+    const num = parseFloat(limpo);
+    return isNaN(num) ? 0 : num;
+  };
+
+  const handleVencimentoChange = (novaData: string) => {
+    setDataVencimento(novaData);
+    if (!dataPrevistaAlteradaManualmente) {
+      setDataPrevista(novaData);
+    }
+  };
+
+  const handleSelecionarArquivoBoleto = async (file: File | null) => {
+    setArquivoSelecionado(file);
+    setMensagemLeitura(null);
+
+    if (!file) {
+      setArquivoExistenteNome(null);
+      setArquivoExistentePath(null);
+      return;
+    }
+
+    if (!fornecedor.trim()) {
+      const nomeSemExtensao = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+      setFornecedor(nomeSemExtensao);
+    }
+
+    if (file.type === 'application/pdf' || file.type.startsWith('image/')) {
+      setLendoBoleto(true);
+      try {
+        const formData = new FormData();
+        formData.append('arquivo', file);
+
+        const resp = await fetch('/api/ler-boleto', {
+          method: 'POST',
+          body: formData,
+        });
+
+        if (resp.ok) {
+          const dados = await resp.json();
+          const camposEncontrados: string[] = [];
+
+          if (dados.valor && dados.valor > 0) {
+            setValorTexto(
+              Number(dados.valor).toLocaleString('pt-BR', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })
+            );
+            camposEncontrados.push('valor');
+          }
+
+          if (dados.data_vencimento) {
+            setDataVencimento(dados.data_vencimento);
+            if (!dataPrevistaAlteradaManualmente) {
+              setDataPrevista(dados.data_vencimento);
+            }
+            camposEncontrados.push('vencimento');
+          }
+
+          if (dados.codigo_barras) {
+            setCodigoBarras(dados.codigo_barras);
+            camposEncontrados.push('código de barras');
+          }
+
+          if (dados.fornecedor && dados.fornecedor.trim().length > 2) {
+            setFornecedor(dados.fornecedor.trim());
+            camposEncontrados.push('pago a');
+          }
+
+          if (camposEncontrados.length > 0) {
+            setMensagemLeitura({
+              tipo: 'sucesso',
+              texto: `Leitura automática identificou: ${camposEncontrados.join(', ')}. Confira os dados antes de salvar.`,
+            });
+          } else {
+            setMensagemLeitura({
+              tipo: 'aviso',
+              texto:
+                'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
+            });
+          }
+        }
+      } catch (err) {
+        console.error('Falha na leitura automática:', err);
+      } finally {
+        setLendoBoleto(false);
+      }
+    }
+  };
+
+  const handleAnexarPaginaExtra = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arquivoExtra = e.target.files?.[0];
+    e.target.value = '';
+    if (!arquivoExtra) return;
+
+    setErro(null);
+    setJuntandoPdf(true);
+
+    try {
+      let arquivoBase: File | null = arquivoSelecionado;
+
+      if (!arquivoBase && boletoInicial?.id && arquivoExistentePath) {
+        const resp = await fetch(`/api/boletos/${boletoInicial.id}/arquivo?tipo=boleto`);
+        if (!resp.ok) {
+          throw new Error('Não foi possível baixar o arquivo atual para anexar a nova página.');
+        }
+        const blob = await resp.blob();
+        arquivoBase = new File([blob], arquivoExistenteNome || 'boleto.pdf', {
+          type: blob.type || 'application/pdf',
+        });
+      }
+
+      if (!arquivoBase) {
+        throw new Error('Nenhum arquivo base encontrado para juntar.');
+      }
+
+      const pdfUnificado = await unirArquivosPdf([arquivoBase, arquivoExtra], arquivoBase.name);
       setArquivoSelecionado(pdfUnificado);
       setMensagemLeitura({
         tipo: 'sucesso',
@@ -282,61 +466,44 @@ export function FormBoleto({
     setSalvando(true);
 
     try {
-      let arquivoPath = arquivoExistentePath;
-      let arquivoNome = arquivoExistenteNome;
-      let arquivoTipo = arquivoExistenteTipo;
+      let boletoPath = arquivoExistentePath;
+      let boletoNome = arquivoExistenteNome;
 
       if (arquivoSelecionado) {
-        if (boletoInicial?.arquivo_path) {
-          await removerArquivo(boletoInicial.arquivo_path);
+        if (boletoInicial?.boleto_path) {
+          await removerArquivoEnviado(boletoInicial.boleto_path);
         }
-        const upload = await uploadArquivoBoleto(arquivoSelecionado, 'boletos');
-        if (upload.erro || !upload.path) {
-          setErro(upload.erro || 'Erro ao enviar arquivo da conta.');
-          setSalvando(false);
-          return;
-        }
-        arquivoPath = upload.path;
-        arquivoNome = upload.nome || arquivoSelecionado.name;
-        arquivoTipo = upload.tipo || arquivoSelecionado.type;
-      } else if (!arquivoExistenteNome && boletoInicial?.arquivo_path) {
-        await removerArquivo(boletoInicial.arquivo_path);
-        arquivoPath = null;
-        arquivoNome = null;
-        arquivoTipo = null;
+        const upload = await enviarArquivo(arquivoSelecionado, 'boletos');
+        boletoPath = upload.path;
+        boletoNome = upload.nome;
+      } else if (!arquivoExistenteNome && boletoInicial?.boleto_path) {
+        await removerArquivoEnviado(boletoInicial.boleto_path);
+        boletoPath = null;
+        boletoNome = null;
       }
 
       let compPath = comprovanteExistentePath;
       let compNome = comprovanteExistenteNome;
-      let compTipo = comprovanteExistenteTipo;
 
       if (jaPago) {
         if (comprovanteSelecionado) {
           if (boletoInicial?.comprovante_path) {
-            await removerArquivo(boletoInicial.comprovante_path);
+            await removerArquivoEnviado(boletoInicial.comprovante_path);
           }
-          const uploadComp = await uploadArquivoBoleto(comprovanteSelecionado, 'comprovantes');
-          if (uploadComp.erro || !uploadComp.path) {
-            setErro(uploadComp.erro || 'Erro ao enviar comprovante.');
-            setSalvando(false);
-            return;
-          }
+          const uploadComp = await enviarArquivo(comprovanteSelecionado, 'comprovantes');
           compPath = uploadComp.path;
-          compNome = uploadComp.nome || comprovanteSelecionado.name;
-          compTipo = uploadComp.tipo || comprovanteSelecionado.type;
+          compNome = uploadComp.nome;
         } else if (!comprovanteExistenteNome && boletoInicial?.comprovante_path) {
-          await removerArquivo(boletoInicial.comprovante_path);
+          await removerArquivoEnviado(boletoInicial.comprovante_path);
           compPath = null;
           compNome = null;
-          compTipo = null;
         }
       } else {
         if (boletoInicial?.comprovante_path) {
-          await removerArquivo(boletoInicial.comprovante_path);
+          await removerArquivoEnviado(boletoInicial.comprovante_path);
         }
         compPath = null;
         compNome = null;
-        compTipo = null;
       }
 
       const payload = {
@@ -345,18 +512,16 @@ export function FormBoleto({
         descricao: descricao.trim(),
         valor: valorNumero,
         data_vencimento: dataVencimento,
-        data_prevista_pagamento: dataPrevista || dataVencimento,
+        data_pagamento_prevista: dataPrevista || dataVencimento,
         codigo_barras: codigoBarras.trim(),
         categoria: categoria.trim(),
         observacoes: observacoes.trim(),
         status: jaPago ? ('pago' as const) : ('pendente' as const),
         data_pagamento: jaPago ? dataPagamento || hojeISO() : null,
-        arquivo_path: arquivoPath,
-        arquivo_nome: arquivoNome,
-        arquivo_tipo: arquivoTipo,
+        boleto_path: boletoPath,
+        boleto_nome: boletoNome,
         comprovante_path: compPath,
         comprovante_nome: compNome,
-        comprovante_tipo: compTipo,
       };
 
       const resultado =
@@ -378,9 +543,9 @@ export function FormBoleto({
         router.push('/');
         router.refresh();
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      setErro('Erro inesperado ao salvar a conta.');
+      setErro(err?.message || 'Erro inesperado ao salvar a conta.');
       setSalvando(false);
     }
   };
@@ -615,8 +780,8 @@ export function FormBoleto({
           <CalendarClock className="w-4 h-4 text-indigo-600 shrink-0" />
           <span>
             Esta conta aparecerá no calendário no dia{' '}
-            <strong>{formatarData(dataPrevista)}</strong> (vencimento original em{' '}
-            <strong>{formatarData(dataVencimento)}</strong>).
+            <strong>{formatarDataBR(dataPrevista)}</strong> (vencimento original em{' '}
+            <strong>{formatarDataBR(dataVencimento)}</strong>).
           </span>
         </div>
       )}
@@ -711,7 +876,6 @@ export function FormBoleto({
                   if (!file) {
                     setComprovanteExistenteNome(null);
                     setComprovanteExistentePath(null);
-                    setComprovanteExistenteTipo(null);
                   }
                 }}
                 permitirScanner={true}
@@ -778,3 +942,5 @@ export function FormBoleto({
     </form>
   );
 }
+
+
