@@ -424,5 +424,10 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
           <CardBoleto boleto={boletoSelecionado} />
         </Modal>
       )}
-  
+      </section>
+  );
+};
+
+export default ResumoDoMes;
+
 
