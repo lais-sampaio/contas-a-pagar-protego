@@ -51,7 +51,6 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
   const [erroAcao, setErroAcao] = useState<string | null>(null);
 
   const foiTransferido = boleto.data_pagamento_prevista !== boleto.data_vencimento;
-
   const badgeStatus = () => {
     switch (statusVisual) {
       case 'pago':
@@ -240,7 +239,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
       const mensagemFinal =
         linksExtras.length > 0 ? `${textoMensagem}\n\n${linksExtras.join('\n')}` : textoMensagem;
 
-      const urlWhatsapp = `https://wa.me{encodeURIComponent(mensagemFinal)}`;
+      const urlWhatsapp = 'https://wa.me' + encodeURIComponent(mensagemFinal);
       window.open(urlWhatsapp, '_blank', 'noopener,noreferrer');
     } catch (err) {
       console.error('Erro ao compartilhar:', err);
@@ -452,7 +451,6 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
           </div>
         </div>
       </div>
-
       <ModalPagamento
         boleto={boleto}
         aberto={modalPagamentoAberto}
@@ -517,3 +515,5 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
     </>
   );
 }
+
+export default CardBoleto;
