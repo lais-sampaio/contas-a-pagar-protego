@@ -269,10 +269,16 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
             )}
           </div>
 
-          <div className="text-right shrink-0">
-            <p className="text-lg font-extrabold text-slate-900">
-              {formatarMoeda(Number(boleto.valor))}
-            </p>
+                    <div className="text-right shrink-0">
+            {Number(boleto.valor) === 0 ? (
+              <span className="inline-block px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                Valor em aberto
+              </span>
+            ) : (
+              <p className="text-lg font-extrabold text-slate-900">
+                {formatarMoeda(Number(boleto.valor))}
+              </p>
+            )}
           </div>
         </div>
 
