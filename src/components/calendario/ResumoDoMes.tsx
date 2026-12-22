@@ -48,7 +48,7 @@ interface ResumoDoMesProps {
 
 type FiltroRelatorio = 'todos' | 'pagos' | 'pendentes' | 'atrasados';
 
-function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
+export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
   const [relatorioAberto, setRelatorioAberto] = useState(false);
   const [filtro, setFiltro] = useState<FiltroRelatorio>('todos');
   const [busca, setBusca] = useState('');
@@ -425,5 +425,4 @@ function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
     </section>
   );
 }
-export { ResumoDoMes };
 export default ResumoDoMes;
