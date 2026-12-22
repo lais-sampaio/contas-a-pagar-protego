@@ -125,3 +125,4 @@ export function VisaoCalendarioComBusca({ ano, mes, boletos }: VisaoCalendarioCo
     </div>
   );
 }
+export default VisaoCalendarioComBusca;
