@@ -19,12 +19,18 @@ import {
 } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
 import { formatarMoeda } from '@/lib/formatadores';
-import { formatarData, calcularStatusVisual } from '@/lib/datas';
+import { situacaoBoleto } from '@/lib/datas';
 import { desfazerPagamento, excluirBoleto, duplicarParaProximoMes } from '@/lib/actions/boletos';
-import { ModalPagamento } from './ModalPagamento';
-import { ModalTransferir } from './ModalTransferir';
+import ModalPagamento from './ModalPagamento';
+import ModalTransferir from './ModalTransferir';
 import Modal from '@/components/ui/Modal';
 import { FormBoleto } from './FormBoleto';
+
+function formatarDataBR(iso: string): string {
+  if (!iso) return '';
+  const [ano, mes, dia] = iso.slice(0, 10).split('-');
+  return `${dia}/${mes}/${ano}`;
+}
 
 interface CardBoletoProps {
   boleto: Boleto;
@@ -32,7 +38,7 @@ interface CardBoletoProps {
 
 export function CardBoleto({ boleto }: CardBoletoProps) {
   const router = useRouter();
-  const statusVisual = calcularStatusVisual(boleto);
+  const statusVisual = situacaoBoleto(boleto);
 
   const [modalPagamentoAberto, setModalPagamentoAberto] = useState(false);
   const [modalTransferirAberto, setModalTransferirAberto] = useState(false);
@@ -44,7 +50,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
   const [compartilhando, setCompartilhando] = useState(false);
   const [erroAcao, setErroAcao] = useState<string | null>(null);
 
-  const foiTransferido = boleto.data_prevista_pagamento !== boleto.data_vencimento;
+  const foiTransferido = boleto.data_pagamento_prevista !== boleto.data_vencimento;
 
   const badgeStatus = () => {
     switch (statusVisual) {
@@ -52,7 +58,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            Pago {boleto.data_pagamento ? `em ${formatarData(boleto.data_pagamento)}` : ''}
+            Pago {boleto.data_pagamento ? `em ${formatarDataBR(boleto.data_pagamento)}` : ''}
           </span>
         );
       case 'atrasado':
@@ -62,17 +68,17 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
             Atrasado
           </span>
         );
-      case 'vence_hoje':
+      case 'hoje':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
             Vence hoje
           </span>
         );
-      case 'agendado':
+      case 'fim_de_semana':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800">
             <CalendarClock className="w-3.5 h-3.5" />
-            Agendado
+            Fim de semana / Feriado
           </span>
         );
       default:
@@ -90,9 +96,9 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
         return 'border-l-4 border-l-emerald-500';
       case 'atrasado':
         return 'border-l-4 border-l-red-500';
-      case 'vence_hoje':
+      case 'hoje':
         return 'border-l-4 border-l-amber-500';
-      case 'agendado':
+      case 'fim_de_semana':
         return 'border-l-4 border-l-indigo-500';
       default:
         return 'border-l-4 border-l-blue-500';
@@ -152,18 +158,21 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
 
     const statusTexto =
       boleto.status === 'pago'
-        ? `✅ Pago${boleto.data_pagamento ? ` em ${formatarData(boleto.data_pagamento)}` : ''}`
+        ? `✅ Pago${boleto.data_pagamento ? ` em ${formatarDataBR(boleto.data_pagamento)}` : ''}`
         : statusVisual === 'atrasado'
           ? '🚨 Atrasado'
           : '⏳ Pendente';
+
+    const valorTexto =
+      Number(boleto.valor) === 0 ? 'Em aberto' : formatarMoeda(Number(boleto.valor));
 
     const linhas = [
       `*Conta - ${boleto.fornecedor}*`,
       boleto.veiculo_placa ? `🚗 Veículo/Placa: *${boleto.veiculo_placa}*` : null,
       boleto.descricao ? `📝 ${boleto.descricao}` : null,
-      `💰 Valor: *${Number(boleto.valor) === 0 ? 'Em aberto' : formatarMoeda(Number(boleto.valor))}*`,
-      `📅 Vencimento: ${formatarData(boleto.data_vencimento)}`,
-      foiTransferido ? `🔄 Previsão de pagamento: ${formatarData(boleto.data_prevista_pagamento)}` : null,
+      `💰 Valor: *${valorTexto}*`,
+      `📅 Vencimento: ${formatarDataBR(boleto.data_vencimento)}`,
+      foiTransferido ? `🔄 Previsão de pagamento: ${formatarDataBR(boleto.data_pagamento_prevista)}` : null,
       `📌 Status: ${statusTexto}`,
       boleto.codigo_barras ? `🔢 Código de barras:\n${boleto.codigo_barras}` : null,
     ].filter(Boolean);
@@ -181,10 +190,10 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
         return new File([blob], nomeLimpo, { type: blob.type || 'application/pdf' });
       };
 
-      if (boleto.arquivo_path) {
+      if (boleto.boleto_path) {
         const arqBoleto = await baixarAnexo(
           'boleto',
-          boleto.arquivo_nome || `boleto-${boleto.fornecedor}.pdf`
+          boleto.boleto_nome || `boleto-${boleto.fornecedor}.pdf`
         );
         if (arqBoleto) arquivosParaEnviar.push(arqBoleto);
       }
@@ -221,7 +230,7 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
 
       const origem = typeof window !== 'undefined' ? window.location.origin : '';
       const linksExtras: string[] = [];
-      if (boleto.arquivo_path && origem) {
+      if (boleto.boleto_path && origem) {
         linksExtras.push(`📎 Boleto/Conta: ${origem}/api/boletos/${boleto.id}/arquivo?tipo=boleto`);
       }
       if (boleto.comprovante_path && origem) {
@@ -281,13 +290,13 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2">
           <span>
-            Vencimento: <strong className="text-slate-800">{formatarData(boleto.data_vencimento)}</strong>
+            Vencimento: <strong className="text-slate-800">{formatarDataBR(boleto.data_vencimento)}</strong>
           </span>
 
           {foiTransferido && (
             <span className="text-indigo-700 font-medium">
               • Previsão de pagamento:{' '}
-              <strong>{formatarData(boleto.data_prevista_pagamento)}</strong>
+              <strong>{formatarDataBR(boleto.data_pagamento_prevista)}</strong>
             </span>
           )}
         </div>
@@ -323,9 +332,9 @@ export function CardBoleto({ boleto }: CardBoletoProps) {
           </p>
         )}
 
-        {(boleto.arquivo_path || boleto.comprovante_path) && (
+        {(boleto.boleto_path || boleto.comprovante_path) && (
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            {boleto.arquivo_path && (
+            {boleto.boleto_path && (
               <a
                 href={`/api/boletos/${boleto.id}/arquivo?tipo=boleto`}
                 target="_blank"
