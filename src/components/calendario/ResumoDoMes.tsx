@@ -414,16 +414,15 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
         )}
       </div>
 
-      <Modal
-        aberto={Boolean(boletoSelecionado)}
-        onFechar={() => setBoletoSelecionado(null)}
-        titulo="Detalhes da Conta"
-        largura="lg"
-      >
-        {boletoSelecionado && <CardBoleto boleto={boletoSelecionado} />}
-      </Modal>
-    </section>
-  );
-};
+          {boletoSelecionado && (
+        <Modal
+          aberto={true}
+          onFechar={() => setBoletoSelecionado(null)}
+          titulo="Detalhes da Conta"
+          largura="lg"
+        >
+          <CardBoleto boleto={boletoSelecionado} />
+        </Modal>
+      )}
+  
 
-export default ResumoDoMes;
