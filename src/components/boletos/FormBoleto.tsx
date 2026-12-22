@@ -12,9 +12,14 @@ import {
   CalendarClock,
   FilePlus2,
   Car,
+  Repeat,
 } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
-import { criarBoleto, atualizarBoleto } from '@/lib/actions/boletos';
+import {
+  criarBoleto,
+  criarBoletosRecorrentes,
+  atualizarBoleto,
+} from '@/lib/actions/boletos';
 import { uploadArquivoBoleto, removerArquivo } from '@/lib/storage';
 import { UploadArquivo } from './UploadArquivo';
 import { hojeISO, formatarDataBR } from '@/lib/datas';
@@ -50,8 +55,8 @@ export function FormBoleto({
   const [veiculoPlaca, setVeiculoPlaca] = useState(boletoInicial?.veiculo_placa || '');
   const [descricao, setDescricao] = useState(boletoInicial?.descricao || '');
   const [valorTexto, setValorTexto] = useState(
-    boletoInicial?.valor
-      ? boletoInicial.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })
+    boletoInicial?.valor !== undefined && boletoInicial?.valor !== null
+      ? Number(boletoInicial.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })
       : ''
   );
   const [dataVencimento, setDataVencimento] = useState(
@@ -70,11 +75,17 @@ export function FormBoleto({
   const [categoria, setCategoria] = useState(boletoInicial?.categoria || '');
   const [observacoes, setObservacoes] = useState(boletoInicial?.observacoes || '');
 
+  // Recorrência mensal (conta fixa)
+  const [repetirMensal, setRepetirMensal] = useState(false);
+  const [quantidadeMeses, setQuantidadeMeses] = useState(12);
+
+  // Cadastro retroativo (conta que já foi paga)
   const [jaPago, setJaPago] = useState(boletoInicial?.status === 'pago');
   const [dataPagamento, setDataPagamento] = useState(
     boletoInicial?.data_pagamento || hojeISO()
   );
 
+  // Arquivo principal (boleto/conta)
   const [arquivoSelecionado, setArquivoSelecionado] = useState<File | null>(null);
   const [arquivoExistenteNome, setArquivoExistenteNome] = useState<string | null>(
     boletoInicial?.arquivo_nome || null
@@ -86,6 +97,7 @@ export function FormBoleto({
     boletoInicial?.arquivo_tipo || null
   );
 
+  // Comprovante de pagamento
   const [comprovanteSelecionado, setComprovanteSelecionado] = useState<File | null>(null);
   const [comprovanteExistenteNome, setComprovanteExistenteNome] = useState<string | null>(
     boletoInicial?.comprovante_nome || null
@@ -105,7 +117,6 @@ export function FormBoleto({
   const [salvando, setSalvando] = useState(false);
   const [juntandoPdf, setJuntandoPdf] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-
   const handleValorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const apenasDigitos = e.target.value.replace(/\D/g, '');
     if (!apenasDigitos) {
@@ -134,6 +145,7 @@ export function FormBoleto({
       setDataPrevista(novaData);
     }
   };
+
   const handleSelecionarArquivoBoleto = async (file: File | null) => {
     setArquivoSelecionado(file);
     setMensagemLeitura(null);
@@ -253,7 +265,6 @@ export function FormBoleto({
       setJuntandoPdf(false);
     }
   };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErro(null);
@@ -264,8 +275,8 @@ export function FormBoleto({
     }
 
     const valorNumero = converterValorParaNumero(valorTexto);
-    if (valorNumero <= 0) {
-      setErro('Informe um valor válido maior que zero.');
+    if (valorNumero < 0) {
+      setErro('Informe um valor válido.');
       return;
     }
 
@@ -357,7 +368,9 @@ export function FormBoleto({
       const resultado =
         editando && boletoInicial
           ? await atualizarBoleto(boletoInicial.id, payload)
-          : await criarBoleto(payload);
+          : repetirMensal && quantidadeMeses > 1
+            ? await criarBoletosRecorrentes(payload, quantidadeMeses)
+            : await criarBoleto(payload);
 
       if (!resultado.sucesso) {
         setErro(resultado.erro || 'Ocorreu um erro ao salvar.');
@@ -470,14 +483,17 @@ export function FormBoleto({
             required
             value={fornecedor}
             onChange={(e) => setFornecedor(e.target.value)}
-            placeholder="Ex: Enel, Despachante, Oficina..."
+            placeholder="Ex: Enel, Vale Refeição, Despachante..."
             className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
           />
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">
-            Valor (R$) <span className="text-red-500">*</span>
+          <label className="flex items-center justify-between text-sm font-medium text-slate-700 mb-1">
+            <span>Valor (R$)</span>
+            <span className="text-[11px] font-normal text-slate-500">
+              Deixe 0,00 se estiver em aberto
+            </span>
           </label>
           <div className="relative">
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-slate-400 font-medium">
@@ -486,10 +502,9 @@ export function FormBoleto({
             <input
               type="text"
               inputMode="numeric"
-              required
               value={valorTexto}
               onChange={handleValorChange}
-              placeholder="0,00"
+              placeholder="0,00 (em aberto)"
               className="w-full pl-10 pr-3.5 py-2.5 text-sm font-semibold rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
             />
           </div>
@@ -520,7 +535,7 @@ export function FormBoleto({
             type="text"
             value={descricao}
             onChange={(e) => setDescricao(e.target.value)}
-            placeholder="Ex: IPVA, Documento, Parcela 2/3, Revisão..."
+            placeholder="Ex: Conta fixa mensal, IPVA, Revisão..."
             className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
           />
         </div>
@@ -562,6 +577,45 @@ export function FormBoleto({
           />
         </div>
       </div>
+
+      {/* Opção de Repetir todos os meses (Conta Fixa) - apenas ao criar nova conta */}
+      {!editando && (
+        <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 space-y-3">
+          <label className="flex items-center gap-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={repetirMensal}
+              onChange={(e) => setRepetirMensal(e.target.checked)}
+              className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
+            />
+            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+              <Repeat className="w-4 h-4 text-blue-600" />
+              Repetir todos os meses (conta fixa)
+            </span>
+          </label>
+
+          {repetirMensal && (
+            <div className="pt-2 border-t border-blue-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-slate-600">
+                Cria esta conta automaticamente todo mês no mesmo dia do vencimento.
+              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <label className="text-xs font-medium text-slate-700">Por quantos meses:</label>
+                <select
+                  value={quantidadeMeses}
+                  onChange={(e) => setQuantidadeMeses(Number(e.target.value))}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-blue-300 bg-white text-slate-800 focus:border-blue-500 outline-none"
+                >
+                  <option value={3}>3 meses</option>
+                  <option value={6}>6 meses</option>
+                  <option value={12}>12 meses (1 ano)</option>
+                  <option value={24}>24 meses (2 anos)</option>
+                </select>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {dataPrevista !== dataVencimento && (
         <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 text-xs text-indigo-800 flex items-center gap-2">
@@ -608,7 +662,6 @@ export function FormBoleto({
           />
         </div>
       </div>
-
       {/* Observações */}
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -720,7 +773,11 @@ export function FormBoleto({
           ) : (
             <>
               <Save className="w-4 h-4" />
-              {editando ? 'Salvar Alterações' : 'Cadastrar Conta'}
+              {editando
+                ? 'Salvar Alterações'
+                : repetirMensal
+                  ? `Gerar ${quantidadeMeses} Meses`
+                  : 'Cadastrar Conta'}
             </>
           )}
         </button>
@@ -728,4 +785,3 @@ export function FormBoleto({
     </form>
   );
 }
-
