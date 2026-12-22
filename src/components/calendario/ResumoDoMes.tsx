@@ -11,13 +11,12 @@ import {
   Search,
   Share2,
   Loader2,
-  Car,
 } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
 import { formatarMoeda } from '@/lib/formatadores';
-import { formatarDataBR, verificarStatusVisual } from '@/lib/datas';
-import { MESES_NOMES } from '@/lib/constantes';
-import { Modal } from '@/components/ui/Modal';
+import { formatarData, calcularStatusVisual } from '@/lib/datas';
+import { MESES } from '@/lib/constantes';
+import Modal from '@/components/ui/Modal';
 import { CardBoleto } from '@/components/boletos/CardBoleto';
 import { compartilharListaComAnexos } from '@/lib/compartilharWhatsapp';
 
@@ -55,7 +54,7 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
       } else {
         totalPendentes += valor;
         qtdPendentes++;
-        if (verificarStatusVisual(b) === 'atrasado') {
+        if (calcularStatusVisual(b) === 'atrasado') {
           totalAtrasados += valor;
           qtdAtrasados++;
         }
@@ -83,7 +82,7 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
       .filter((b) => {
         if (filtro === 'pagos' && b.status !== 'pago') return false;
         if (filtro === 'pendentes' && b.status === 'pago') return false;
-        if (filtro === 'atrasados' && verificarStatusVisual(b) !== 'atrasado') return false;
+        if (filtro === 'atrasados' && calcularStatusVisual(b) !== 'atrasado') return false;
 
         if (!termo) return true;
         return (
@@ -114,7 +113,7 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
             ? 'Contas Atrasadas'
             : 'Relatório Geral';
 
-    const titulo = `${rotuloFiltro} - ${MESES_NOMES[mes - 1]} ${ano}`;
+    const titulo = `${rotuloFiltro} - ${MESES[mes - 1]} ${ano}`;
     await compartilharListaComAnexos(titulo, boletosFiltrados);
     setCompartilhando(false);
   };
@@ -122,7 +121,6 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
     <section className="space-y-4">
       {/* 4 Cards de Resumo Financeiro do Mês */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* Total do Mês */}
         <button
           type="button"
           onClick={() => abrirComFiltro('todos')}
@@ -144,7 +142,6 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
           </p>
         </button>
 
-        {/* Total Pago */}
         <button
           type="button"
           onClick={() => abrirComFiltro('pagos')}
@@ -166,7 +163,6 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
           </p>
         </button>
 
-        {/* Total a Pagar */}
         <button
           type="button"
           onClick={() => abrirComFiltro('pendentes')}
@@ -188,7 +184,6 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
           </p>
         </button>
 
-        {/* Atrasados */}
         <button
           type="button"
           onClick={() => abrirComFiltro('atrasados')}
@@ -239,7 +234,7 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
         >
           <div>
             <h3 className="font-bold text-slate-900 text-sm sm:text-base">
-              Relatório Detalhado de {MESES_NOMES[mes - 1]} de {ano}
+              Relatório Detalhado de {MESES[mes - 1]} de {ano}
             </h3>
             <p className="text-xs text-slate-500">
               Clique para visualizar, filtrar ou compartilhar todas as contas do mês
@@ -259,7 +254,6 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
 
         {relatorioAberto && (
           <div className="p-4 sm:p-5 border-t border-slate-200 space-y-4">
-            {/* Barra de Filtros + Busca + WhatsApp */}
             <div className="flex flex-col md:flex-row gap-3 justify-between">
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
@@ -313,7 +307,6 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
               </div>
             </div>
 
-            {/* Tabela Resumida */}
             {boletosFiltrados.length === 0 ? (
               <p className="text-center text-sm text-slate-500 py-8">
                 Nenhuma conta encontrada com os filtros atuais.
@@ -332,7 +325,7 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {boletosFiltrados.map((b) => {
-                      const st = verificarStatusVisual(b);
+                      const st = calcularStatusVisual(b);
                       return (
                         <tr
                           key={b.id}
@@ -340,15 +333,14 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
                           className="hover:bg-slate-50 cursor-pointer transition"
                         >
                           <td className="py-2.5 px-3 whitespace-nowrap text-xs font-medium text-slate-700">
-                            {formatarDataBR(b.data_prevista_pagamento)}
+                            {formatarData(b.data_prevista_pagamento)}
                           </td>
                           <td className="py-2.5 px-3">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-semibold text-slate-900">{b.fornecedor}</span>
                               {b.veiculo_placa && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
-                                  <Car className="w-3 h-3 text-sky-600" />
-                                  {b.veiculo_placa}
+                                  🚗 {b.veiculo_placa}
                                 </span>
                               )}
                             </div>
@@ -381,7 +373,7 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
                               </span>
                             )}
                           </td>
-                                                    <td className="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
                             {Number(b.valor) === 0 ? (
                               <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800">
                                 Em aberto
@@ -401,7 +393,6 @@ export function ResumoDoMes({ boletos, ano, mes }: ResumoDoMesProps) {
         )}
       </div>
 
-      {/* Modal para visualizar/editar ao clicar em uma linha do relatório */}
       <Modal
         aberto={Boolean(boletoSelecionado)}
         onFechar={() => setBoletoSelecionado(null)}
