@@ -292,3 +292,28 @@ export async function duplicarParaProximoMes(boleto: Boleto): Promise<{ sucesso:
   revalidatePath('/ano');
   return { sucesso: true };
 }
+export async function transferirDiaParaDiaUtil(
+  diaISO: string
+): Promise<{ ok: true } | { ok: false; erro: string }> {
+  const { proximoDiaUtil } = await import('@/lib/datas');
+  const proximoUtil = proximoDiaUtil(diaISO);
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from('boletos')
+    .update({
+      data_pagamento_prevista: proximoUtil,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('data_pagamento_prevista', diaISO)
+    .eq('status', 'pendente');
+
+  if (error) {
+    console.error('Erro ao transferir dia para dia útil:', error);
+    return { ok: false, erro: 'Não foi possível transferir os boletos para o próximo dia útil.' };
+  }
+
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { ok: true };
+}
