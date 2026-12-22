@@ -1,341 +1,247 @@
-"use server";
+'use server';
 
-import { revalidatePath } from "next/cache";
-import { isValid, parseISO } from "date-fns";
-import { createClient } from "@/lib/supabase/server";
-import { BUCKET } from "@/lib/constantes";
-import { proximoDiaUtil } from "@/lib/datas";
-import type { FormaPagamento } from "@/types/boleto";
+import { revalidatePath } from 'next/cache';
+import { createClient } from '@/lib/supabase/server';
+import { Boleto, BoletoFormData } from '@/types/boleto';
+import { removerArquivo } from '@/lib/storage';
 
-export type ResultadoAcao =
-  | { ok: true; id?: string; data?: string }
-  | { ok: false; erro: string };
-
-export interface ArquivoRef {
-  path: string;
-  nome: string;
+function limparTexto(valor?: string | null) {
+  if (!valor) return null;
+  const limpo = valor.trim();
+  return limpo.length > 0 ? limpo : null;
 }
 
-export interface DadosNovoBoleto {
-  descricao: string;
-  fornecedor?: string;
-  valor: number;
-  forma_pagamento?: FormaPagamento;
-  codigo_barras?: string;
-  observacoes?: string;
-  data_vencimento: string;
-  data_pagamento_prevista?: string;
-  boleto?: ArquivoRef | null;
-}
-
-const SESSAO_EXPIRADA: ResultadoAcao = {
-  ok: false,
-  erro: "Sessão expirada. Entre novamente.",
-};
-
-const REGEX_DATA = /^\d{4}-\d{2}-\d{2}$/;
-
-function dataValida(valor: string): boolean {
-  return REGEX_DATA.test(valor) && isValid(parseISO(valor));
-}
-
-function caminhoValido(path: string, userId: string): boolean {
-  return path.startsWith(`${userId}/`) && !path.includes("..");
-}
-
-function atualizarTela() {
-  revalidatePath("/", "layout");
-}
-
-async function usuarioAtual() {
+export async function criarBoleto(dados: BoletoFormData): Promise<{ sucesso: boolean; erro?: string; id?: string }> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return { supabase, user };
-}
-
-async function removerDoStorage(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  paths: (string | null | undefined)[]
-) {
-  const lista = paths.filter((p): p is string => Boolean(p));
-  if (lista.length > 0) {
-    await supabase.storage.from(BUCKET).remove(lista);
-  }
-}
-
-async function atualizar(
-  id: string,
-  campos: Record<string, unknown>
-): Promise<ResultadoAcao> {
-  const { supabase, user } = await usuarioAtual();
-  if (!user) return SESSAO_EXPIRADA;
 
   const { data, error } = await supabase
-    .from("boletos")
-    .update(campos)
-    .eq("id", id)
-    .select("id");
-
-  if (error) return { ok: false, erro: error.message };
-  if (!data || data.length === 0) {
-    return { ok: false, erro: "Boleto não encontrado." };
-  }
-
-  atualizarTela();
-  return { ok: true, id };
-}
-
-export async function criarBoleto(
-  dados: DadosNovoBoleto
-): Promise<ResultadoAcao> {
-  const { supabase, user } = await usuarioAtual();
-  if (!user) return SESSAO_EXPIRADA;
-
-  const descricao = dados.descricao?.trim();
-  if (!descricao) {
-    return { ok: false, erro: "Informe a descrição do boleto." };
-  }
-  if (!Number.isFinite(dados.valor) || dados.valor < 0) {
-    return { ok: false, erro: "Informe um valor válido." };
-  }
-  if (!dataValida(dados.data_vencimento)) {
-    return { ok: false, erro: "Informe uma data de vencimento válida." };
-  }
-  if (
-    dados.data_pagamento_prevista &&
-    !dataValida(dados.data_pagamento_prevista)
-  ) {
-    return { ok: false, erro: "Data de pagamento prevista inválida." };
-  }
-  if (dados.boleto && !caminhoValido(dados.boleto.path, user.id)) {
-    return { ok: false, erro: "Arquivo inválido." };
-  }
-
-  const formasValidas: FormaPagamento[] = ["boleto", "pix", "cartao", "dinheiro"];
-  const forma: FormaPagamento =
-    dados.forma_pagamento && formasValidas.includes(dados.forma_pagamento)
-      ? dados.forma_pagamento
-      : "boleto";
-
-  const { data, error } = await supabase
-    .from("boletos")
+    .from('boletos')
     .insert({
-      user_id: user.id,
-      descricao,
-      fornecedor: dados.fornecedor?.trim() || null,
-      valor: Math.round(dados.valor * 100) / 100,
-      forma_pagamento: forma,
-      codigo_barras: dados.codigo_barras?.trim() || null,
-      observacoes: dados.observacoes?.trim() || null,
+      fornecedor: dados.fornecedor.trim(),
+      veiculo_placa: limparTexto(dados.veiculo_placa),
+      descricao: limparTexto(dados.descricao),
+      valor: dados.valor,
       data_vencimento: dados.data_vencimento,
-      data_pagamento_prevista: dados.data_pagamento_prevista || null,
-      boleto_path: dados.boleto?.path ?? null,
-      boleto_nome: dados.boleto?.nome ?? null,
+      data_prevista_pagamento: dados.data_prevista_pagamento || dados.data_vencimento,
+      codigo_barras: limparTexto(dados.codigo_barras),
+      categoria: limparTexto(dados.categoria),
+      observacoes: limparTexto(dados.observacoes),
+      status: dados.status || 'pendente',
+      data_pagamento: dados.data_pagamento || null,
+      arquivo_path: dados.arquivo_path || null,
+      arquivo_nome: dados.arquivo_nome || null,
+      arquivo_tipo: dados.arquivo_tipo || null,
+      comprovante_path: dados.comprovante_path || null,
+      comprovante_nome: dados.comprovante_nome || null,
+      comprovante_tipo: dados.comprovante_tipo || null,
     })
-    .select("id")
+    .select('id')
     .single();
 
-  if (error) return { ok: false, erro: error.message };
-
-  atualizarTela();
-  return { ok: true, id: data.id as string };
-}
-export async function marcarComoPago(
-  id: string,
-  dataPagamentoReal: string,
-  comprovante?: ArquivoRef | null
-): Promise<ResultadoAcao> {
-  if (!dataValida(dataPagamentoReal)) {
-    return { ok: false, erro: "Informe a data real do pagamento." };
+  if (error) {
+    console.error('Erro ao criar boleto:', error);
+    return { sucesso: false, erro: 'Não foi possível salvar a conta. Tente novamente.' };
   }
 
-  const { supabase, user } = await usuarioAtual();
-  if (!user) return SESSAO_EXPIRADA;
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { sucesso: true, id: data.id };
+}
 
-  const campos: Record<string, unknown> = {
-    status: "pago",
-    data_pagamento_real: dataPagamentoReal,
+export async function atualizarBoleto(
+  id: string,
+  dados: Partial<BoletoFormData>
+): Promise<{ sucesso: boolean; erro?: string }> {
+  const supabase = await createClient();
+
+  const payload: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
   };
 
-  let comprovanteAntigo: string | null = null;
+  if (dados.fornecedor !== undefined) payload.fornecedor = dados.fornecedor.trim();
+  if (dados.veiculo_placa !== undefined) payload.veiculo_placa = limparTexto(dados.veiculo_placa);
+  if (dados.descricao !== undefined) payload.descricao = limparTexto(dados.descricao);
+  if (dados.valor !== undefined) payload.valor = dados.valor;
+  if (dados.data_vencimento !== undefined) payload.data_vencimento = dados.data_vencimento;
+  if (dados.data_prevista_pagamento !== undefined) {
+    payload.data_prevista_pagamento = dados.data_prevista_pagamento;
+  }
+  if (dados.codigo_barras !== undefined) payload.codigo_barras = limparTexto(dados.codigo_barras);
+  if (dados.categoria !== undefined) payload.categoria = limparTexto(dados.categoria);
+  if (dados.observacoes !== undefined) payload.observacoes = limparTexto(dados.observacoes);
+  if (dados.status !== undefined) payload.status = dados.status;
+  if (dados.data_pagamento !== undefined) payload.data_pagamento = dados.data_pagamento;
+  if (dados.arquivo_path !== undefined) payload.arquivo_path = dados.arquivo_path;
+  if (dados.arquivo_nome !== undefined) payload.arquivo_nome = dados.arquivo_nome;
+  if (dados.arquivo_tipo !== undefined) payload.arquivo_tipo = dados.arquivo_tipo;
+  if (dados.comprovante_path !== undefined) payload.comprovante_path = dados.comprovante_path;
+  if (dados.comprovante_nome !== undefined) payload.comprovante_nome = dados.comprovante_nome;
+  if (dados.comprovante_tipo !== undefined) payload.comprovante_tipo = dados.comprovante_tipo;
+
+  const { error } = await supabase.from('boletos').update(payload).eq('id', id);
+
+  if (error) {
+    console.error('Erro ao atualizar boleto:', error);
+    return { sucesso: false, erro: 'Não foi possível atualizar os dados.' };
+  }
+
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { sucesso: true };
+}
+
+export async function marcarComoPago(
+  id: string,
+  dataPagamento: string,
+  comprovante?: { path: string; nome: string; tipo: string }
+): Promise<{ sucesso: boolean; erro?: string }> {
+  const supabase = await createClient();
+
+  const payload: Record<string, unknown> = {
+    status: 'pago',
+    data_pagamento: dataPagamento,
+    updated_at: new Date().toISOString(),
+  };
 
   if (comprovante) {
-    if (!caminhoValido(comprovante.path, user.id)) {
-      return { ok: false, erro: "Arquivo inválido." };
-    }
-    const { data: atual } = await supabase
-      .from("boletos")
-      .select("comprovante_path")
-      .eq("id", id)
-      .maybeSingle();
-    comprovanteAntigo = atual?.comprovante_path ?? null;
-
-    campos.comprovante_path = comprovante.path;
-    campos.comprovante_nome = comprovante.nome;
+    payload.comprovante_path = comprovante.path;
+    payload.comprovante_nome = comprovante.nome;
+    payload.comprovante_tipo = comprovante.tipo;
   }
 
-  const resultado = await atualizar(id, campos);
+  const { error } = await supabase.from('boletos').update(payload).eq('id', id);
 
-  if (resultado.ok && comprovanteAntigo) {
-    await removerDoStorage(supabase, [comprovanteAntigo]);
+  if (error) {
+    console.error('Erro ao marcar como pago:', error);
+    return { sucesso: false, erro: 'Não foi possível registrar o pagamento.' };
   }
-  return resultado;
+
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { sucesso: true };
 }
 
-export async function desfazerPagamento(id: string): Promise<ResultadoAcao> {
-  return atualizar(id, { status: "pendente", data_pagamento_real: null });
-}
+export async function desfazerPagamento(boleto: Boleto): Promise<{ sucesso: boolean; erro?: string }> {
+  const supabase = await createClient();
 
-export async function transferirData(
-  id: string,
-  novaData: string
-): Promise<ResultadoAcao> {
-  if (!dataValida(novaData)) {
-    return { ok: false, erro: "Escolha uma data válida." };
+  if (boleto.comprovante_path) {
+    await removerArquivo(boleto.comprovante_path);
   }
-  const resultado = await atualizar(id, {
-    data_pagamento_prevista: novaData,
-  });
-  return resultado.ok ? { ok: true, id, data: novaData } : resultado;
-}
 
-export async function transferirParaDiaUtil(
-  id: string
-): Promise<ResultadoAcao> {
-  const { supabase, user } = await usuarioAtual();
-  if (!user) return SESSAO_EXPIRADA;
-
-  const { data: boleto, error } = await supabase
-    .from("boletos")
-    .select("data_pagamento_prevista")
-    .eq("id", id)
-    .maybeSingle();
-
-  if (error) return { ok: false, erro: error.message };
-  if (!boleto) return { ok: false, erro: "Boleto não encontrado." };
-
-  const novaData = proximoDiaUtil(boleto.data_pagamento_prevista as string);
-  return transferirData(id, novaData);
-}
-
-export async function transferirDiaParaDiaUtil(
-  dia: string
-): Promise<ResultadoAcao> {
-  if (!dataValida(dia)) {
-    return { ok: false, erro: "Data inválida." };
-  }
-  const { supabase, user } = await usuarioAtual();
-  if (!user) return SESSAO_EXPIRADA;
-
-  const novaData = proximoDiaUtil(dia);
   const { error } = await supabase
-    .from("boletos")
-    .update({ data_pagamento_prevista: novaData })
-    .eq("data_pagamento_prevista", dia)
-    .eq("status", "pendente");
+    .from('boletos')
+    .update({
+      status: 'pendente',
+      data_pagamento: null,
+      comprovante_path: null,
+      comprovante_nome: null,
+      comprovante_tipo: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', boleto.id);
 
-  if (error) return { ok: false, erro: error.message };
-
-  atualizarTela();
-  return { ok: true, data: novaData };
-}
-
-export async function anexarArquivo(
-  id: string,
-  tipo: "boleto" | "comprovante",
-  arquivo: ArquivoRef
-): Promise<ResultadoAcao> {
-  const { supabase, user } = await usuarioAtual();
-  if (!user) return SESSAO_EXPIRADA;
-  if (!caminhoValido(arquivo.path, user.id)) {
-    return { ok: false, erro: "Arquivo inválido." };
+  if (error) {
+    console.error('Erro ao desfazer pagamento:', error);
+    return { sucesso: false, erro: 'Não foi possível desfazer o pagamento.' };
   }
 
-  const colunaPath = tipo === "boleto" ? "boleto_path" : "comprovante_path";
-  const colunaNome = tipo === "boleto" ? "boleto_nome" : "comprovante_nome";
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { sucesso: true };
+}
+
+export async function transferirDataPagamento(
+  id: string,
+  novaDataPrevista: string,
+  observacaoAdicional?: string
+): Promise<{ sucesso: boolean; erro?: string }> {
+  const supabase = await createClient();
 
   const { data: atual } = await supabase
-    .from("boletos")
-    .select(colunaPath)
-    .eq("id", id)
-    .maybeSingle();
-  const caminhoAntigo =
-    (atual as Record<string, string | null> | null)?.[colunaPath] ?? null;
+    .from('boletos')
+    .select('observacoes')
+    .eq('id', id)
+    .single();
 
-  const resultado = await atualizar(id, {
-    [colunaPath]: arquivo.path,
-    [colunaNome]: arquivo.nome,
+  let novasObs = atual?.observacoes || '';
+  if (observacaoAdicional && observacaoAdicional.trim()) {
+    const nota = `[Transferido para ${novaDataPrevista}]: ${observacaoAdicional.trim()}`;
+    novasObs = novasObs ? `${novasObs}\n${nota}` : nota;
+  }
+
+  const { error } = await supabase
+    .from('boletos')
+    .update({
+      data_prevista_pagamento: novaDataPrevista,
+      observacoes: novasObs || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', id);
+
+  if (error) {
+    console.error('Erro ao transferir data:', error);
+    return { sucesso: false, erro: 'Não foi possível transferir a data.' };
+  }
+
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { sucesso: true };
+}
+
+export async function excluirBoleto(boleto: Boleto): Promise<{ sucesso: boolean; erro?: string }> {
+  const supabase = await createClient();
+
+  if (boleto.arquivo_path) {
+    await removerArquivo(boleto.arquivo_path);
+  }
+  if (boleto.comprovante_path) {
+    await removerArquivo(boleto.comprovante_path);
+  }
+
+  const { error } = await supabase.from('boletos').delete().eq('id', boleto.id);
+
+  if (error) {
+    console.error('Erro ao excluir boleto:', error);
+    return { sucesso: false, erro: 'Não foi possível excluir a conta.' };
+  }
+
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { sucesso: true };
+}
+
+export async function duplicarParaProximoMes(boleto: Boleto): Promise<{ sucesso: boolean; erro?: string }> {
+  const supabase = await createClient();
+
+  const somarUmMes = (dataISO: string) => {
+    const [ano, mes, dia] = dataISO.split('-').map(Number);
+    const data = new Date(ano, mes, 1); // próximo mês (mes já é 1-based, então Date(ano, mes, 1) avança 1 mês)
+    const ultimoDia = new Date(data.getFullYear(), data.getMonth() + 1, 0).getDate();
+    const diaAjustado = Math.min(dia, ultimoDia);
+    const mm = String(data.getMonth() + 1).padStart(2, '0');
+    const dd = String(diaAjustado).padStart(2, '0');
+    return `${data.getFullYear()}-${mm}-${dd}`;
+  };
+
+  const { error } = await supabase.from('boletos').insert({
+    fornecedor: boleto.fornecedor,
+    veiculo_placa: boleto.veiculo_placa || null,
+    descricao: boleto.descricao,
+    valor: boleto.valor,
+    data_vencimento: somarUmMes(boleto.data_vencimento),
+    data_prevista_pagamento: somarUmMes(boleto.data_prevista_pagamento),
+    codigo_barras: null,
+    categoria: boleto.categoria,
+    observacoes: boleto.observacoes,
+    status: 'pendente',
   });
 
-  if (resultado.ok && caminhoAntigo) {
-    await removerDoStorage(supabase, [caminhoAntigo]);
-  }
-  return resultado;
-}
-
-export async function excluirBoleto(id: string): Promise<ResultadoAcao> {
-  const { supabase, user } = await usuarioAtual();
-  if (!user) return SESSAO_EXPIRADA;
-
-  const { data: boleto } = await supabase
-    .from("boletos")
-    .select("boleto_path, comprovante_path")
-    .eq("id", id)
-    .maybeSingle();
-
-  const { error } = await supabase.from("boletos").delete().eq("id", id);
-  if (error) return { ok: false, erro: error.message };
-
-  if (boleto) {
-    await removerDoStorage(supabase, [
-      boleto.boleto_path as string | null,
-      boleto.comprovante_path as string | null,
-    ]);
+  if (error) {
+    console.error('Erro ao duplicar boleto:', error);
+    return { sucesso: false, erro: 'Não foi possível duplicar para o próximo mês.' };
   }
 
-  atualizarTela();
-  return { ok: true, id };
-}
-export interface DadosEdicaoBoleto {
-  descricao: string;
-  fornecedor?: string;
-  valor: number;
-  forma_pagamento?: FormaPagamento;
-  codigo_barras?: string;
-  observacoes?: string;
-}
-
-export async function editarBoleto(
-  id: string,
-  dados: DadosEdicaoBoleto
-): Promise<ResultadoAcao> {
-  const descricao = dados.descricao?.trim();
-  if (!descricao) {
-    return { ok: false, erro: "Informe a descrição do boleto." };
-  }
-  if (!Number.isFinite(dados.valor) || dados.valor < 0) {
-    return { ok: false, erro: "Informe um valor válido." };
-  }
-
-  const formasValidas: FormaPagamento[] = [
-    "boleto",
-    "pix",
-    "cartao",
-    "dinheiro",
-  ];
-  const forma: FormaPagamento =
-    dados.forma_pagamento && formasValidas.includes(dados.forma_pagamento)
-      ? dados.forma_pagamento
-      : "boleto";
-
-  return atualizar(id, {
-    descricao,
-    fornecedor: dados.fornecedor?.trim() || null,
-    valor: Math.round(dados.valor * 100) / 100,
-    forma_pagamento: forma,
-    codigo_barras: dados.codigo_barras?.trim() || null,
-    observacoes: dados.observacoes?.trim() || null,
-  });
+  revalidatePath('/');
+  revalidatePath('/ano');
+  return { sucesso: true };
 }
