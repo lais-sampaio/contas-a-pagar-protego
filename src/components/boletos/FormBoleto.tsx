@@ -296,153 +296,6 @@ export function FormBoleto({
       setJuntandoPdf(false);
     }
   };
-  const handleValorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const apenasDigitos = e.target.value.replace(/\D/g, '');
-    if (!apenasDigitos) {
-      setValorTexto('');
-      return;
-    }
-    const numero = parseInt(apenasDigitos, 10) / 100;
-    setValorTexto(
-      numero.toLocaleString('pt-BR', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })
-    );
-  };
-
-  const converterValorParaNumero = (texto: string): number => {
-    if (!texto) return 0;
-    const limpo = texto.replace(/\./g, '').replace(',', '.');
-    const num = parseFloat(limpo);
-    return isNaN(num) ? 0 : num;
-  };
-
-  const handleVencimentoChange = (novaData: string) => {
-    setDataVencimento(novaData);
-    if (!dataPrevistaAlteradaManualmente) {
-      setDataPrevista(novaData);
-    }
-  };
-
-  const handleSelecionarArquivoBoleto = async (file: File | null) => {
-    setArquivoSelecionado(file);
-    setMensagemLeitura(null);
-
-    if (!file) {
-      setArquivoExistenteNome(null);
-      setArquivoExistentePath(null);
-      return;
-    }
-
-    if (!fornecedor.trim()) {
-      const nomeSemExtensao = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
-      setFornecedor(nomeSemExtensao);
-    }
-
-    if (file.type === 'application/pdf' || file.type.startsWith('image/')) {
-      setLendoBoleto(true);
-      try {
-        const formData = new FormData();
-        formData.append('arquivo', file);
-
-        const resp = await fetch('/api/ler-boleto', {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (resp.ok) {
-          const dados = await resp.json();
-          const camposEncontrados: string[] = [];
-
-          if (dados.valor && dados.valor > 0) {
-            setValorTexto(
-              Number(dados.valor).toLocaleString('pt-BR', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })
-            );
-            camposEncontrados.push('valor');
-          }
-
-          if (dados.data_vencimento) {
-            setDataVencimento(dados.data_vencimento);
-            if (!dataPrevistaAlteradaManualmente) {
-              setDataPrevista(dados.data_vencimento);
-            }
-            camposEncontrados.push('vencimento');
-          }
-
-          if (dados.codigo_barras) {
-            setCodigoBarras(dados.codigo_barras);
-            camposEncontrados.push('código de barras');
-          }
-
-          if (dados.fornecedor && dados.fornecedor.trim().length > 2) {
-            setFornecedor(dados.fornecedor.trim());
-            camposEncontrados.push('pago a');
-          }
-
-          if (camposEncontrados.length > 0) {
-            setMensagemLeitura({
-              tipo: 'sucesso',
-              texto: `Leitura automática identificou: ${camposEncontrados.join(', ')}. Confira os dados antes de salvar.`,
-            });
-          } else {
-            setMensagemLeitura({
-              tipo: 'aviso',
-              texto:
-                'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
-            });
-          }
-        }
-      } catch (err) {
-        console.error('Falha na leitura automática:', err);
-      } finally {
-        setLendoBoleto(false);
-      }
-    }
-  };
-
-  const handleAnexarPaginaExtra = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const arquivoExtra = e.target.files?.[0];
-    e.target.value = '';
-    if (!arquivoExtra) return;
-
-    setErro(null);
-    setJuntandoPdf(true);
-
-    try {
-      let arquivoBase: File | null = arquivoSelecionado;
-
-      if (!arquivoBase && boletoInicial?.id && arquivoExistentePath) {
-        const resp = await fetch(`/api/boletos/${boletoInicial.id}/arquivo?tipo=boleto`);
-        if (!resp.ok) {
-          throw new Error('Não foi possível baixar o arquivo atual para anexar a nova página.');
-        }
-        const blob = await resp.blob();
-        arquivoBase = new File([blob], arquivoExistenteNome || 'boleto.pdf', {
-          type: blob.type || 'application/pdf',
-        });
-      }
-
-      if (!arquivoBase) {
-        throw new Error('Nenhum arquivo base encontrado para juntar.');
-      }
-
-      const pdfUnificado = await unirArquivosPdf([arquivoBase, arquivoExtra], arquivoBase.name);
-      setArquivoSelecionado(pdfUnificado);
-      setMensagemLeitura({
-        tipo: 'sucesso',
-        texto: `Página "${arquivoExtra.name}" anexada! O arquivo agora possui todas as páginas juntas em PDF.`,
-      });
-    } catch (err: any) {
-      console.error('Erro ao juntar páginas:', err);
-      setErro(err?.message || 'Não foi possível juntar a nova página ao arquivo.');
-    } finally {
-      setJuntandoPdf(false);
-    }
-  };
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErro(null);
@@ -551,7 +404,6 @@ export function FormBoleto({
   };
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {/* Anexo do Boleto / Conta com leitura automática */}
       <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <span className="text-sm font-semibold text-slate-800">
@@ -631,7 +483,6 @@ export function FormBoleto({
         )}
       </div>
 
-      {/* Dados Principais: Pago a e Valor */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -670,7 +521,6 @@ export function FormBoleto({
         </div>
       </div>
 
-      {/* Veículo / Placa e Descrição */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="flex items-center gap-1.5 text-sm font-medium text-slate-700 mb-1">
@@ -699,7 +549,6 @@ export function FormBoleto({
           />
         </div>
       </div>
-      {/* Datas: Vencimento e Previsão de Pagamento */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -737,7 +586,6 @@ export function FormBoleto({
         </div>
       </div>
 
-      {/* Opção de Repetir todos os meses (Conta Fixa) - apenas ao criar nova conta */}
       {!editando && (
         <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 space-y-3">
           <label className="flex items-center gap-2.5 cursor-pointer select-none">
@@ -786,7 +634,6 @@ export function FormBoleto({
         </div>
       )}
 
-      {/* Categoria e Código de Barras */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -820,7 +667,6 @@ export function FormBoleto({
           />
         </div>
       </div>
-      {/* Observações */}
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1">
           Observações
@@ -834,7 +680,6 @@ export function FormBoleto({
         />
       </div>
 
-      {/* Opção de cadastrar já como paga (retroativo) */}
       <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-3">
         <label className="flex items-center gap-2.5 cursor-pointer select-none">
           <input
@@ -894,7 +739,6 @@ export function FormBoleto({
         </div>
       )}
 
-      {/* Botões de Ação */}
       <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-200">
         {onCancelar ? (
           <button
@@ -942,5 +786,4 @@ export function FormBoleto({
     </form>
   );
 }
-
 
