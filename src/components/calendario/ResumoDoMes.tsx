@@ -40,6 +40,14 @@ function formatarDataBR(iso: string): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+function extrairTagsVeiculos(veiculoPlaca?: string | null): string[] {
+  if (!veiculoPlaca) return [];
+  return veiculoPlaca
+    .split(/\s*\|\s*/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 interface ResumoDoMesProps {
   boletos: Boleto[];
   ano: number;
@@ -329,7 +337,6 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                 )}
               </div>
             </div>
-
             {boletosFiltrados.length === 0 ? (
               <p className="text-center text-sm text-slate-500 py-8">
                 Nenhuma conta encontrada com os filtros atuais.
@@ -351,6 +358,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                       const st = situacaoBoleto(b);
                       const tituloPrincipal =
                         b.descricao || b.fornecedor || 'Sem identificação';
+                      const tagsCarros = extrairTagsVeiculos(b.veiculo_placa);
 
                       return (
                         <tr
@@ -367,11 +375,14 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                               <span className="font-semibold text-slate-900">
                                 {tituloPrincipal}
                               </span>
-                              {b.veiculo_placa && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
-                                  🚗 {b.veiculo_placa}
+                              {tagsCarros.map((tag, idx) => (
+                                <span
+                                  key={idx}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200"
+                                >
+                                  🚗 {tag}
                                 </span>
-                              )}
+                              ))}
                             </div>
                           </td>
 
