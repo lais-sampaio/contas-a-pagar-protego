@@ -1,23 +1,31 @@
-import { NextResponse } from "next/server";
-import { extrairBoletoDeTexto } from "@/lib/leitorBoleto";
+import { NextResponse } from 'next/server';
+import { lerBoletoDeBuffer } from '@/lib/leitorBoleto';
+
+export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
   try {
     const formData = await request.formData();
-    const file = formData.get("file") as File | null;
-    if (!file) {
-      return NextResponse.json({ dados: null }, { status: 400 });
+    const arquivo = (formData.get('arquivo') || formData.get('file')) as File | null;
+
+    if (!arquivo) {
+      return NextResponse.json(
+        { erro: 'Nenhum arquivo foi enviado.' },
+        { status: 400 }
+      );
     }
 
-    const arrayBuffer = await file.arrayBuffer();
+    const arrayBuffer = await arquivo.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    const pdfParse = (await import("pdf-parse/lib/pdf-parse.js")).default;
-    const resultado = await pdfParse(buffer);
-    const dados = extrairBoletoDeTexto(resultado.text || "");
+    const resultado = await lerBoletoDeBuffer(buffer, arquivo.type, arquivo.name);
 
-    return NextResponse.json({ dados });
-  } catch {
-    return NextResponse.json({ dados: null }, { status: 200 });
+    return NextResponse.json(resultado);
+  } catch (err: any) {
+    console.error('Erro na rota /api/ler-boleto:', err);
+    return NextResponse.json(
+      { erro: err?.message || 'Erro ao processar o arquivo do boleto.' },
+      { status: 500 }
+    );
   }
 }
