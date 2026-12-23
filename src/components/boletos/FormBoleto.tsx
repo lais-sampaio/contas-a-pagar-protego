@@ -205,12 +205,14 @@ export function FormBoleto({
         });
 
         if (resp.ok) {
-          const dados = await resp.json();
+          const bruto = await resp.json();
+          const dados = bruto?.dados || bruto;
           const camposEncontrados: string[] = [];
 
-          if (dados.valor && dados.valor > 0) {
+          const valorLido = Number(dados.valor);
+          if (valorLido && valorLido > 0) {
             setValorTexto(
-              Number(dados.valor).toLocaleString('pt-BR', {
+              valorLido.toLocaleString('pt-BR', {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
               })
@@ -218,21 +220,24 @@ export function FormBoleto({
             camposEncontrados.push('valor');
           }
 
-          if (dados.data_vencimento) {
-            setDataVencimento(dados.data_vencimento);
+          const vencimentoLido = dados.vencimento || dados.data_vencimento;
+          if (vencimentoLido) {
+            setDataVencimento(vencimentoLido);
             if (!dataPrevistaAlteradaManualmente) {
-              setDataPrevista(dados.data_vencimento);
+              setDataPrevista(vencimentoLido);
             }
             camposEncontrados.push('vencimento');
           }
 
-          if (dados.codigo_barras) {
-            setCodigoBarras(dados.codigo_barras);
+          const codigoLido = dados.linhaDigitavel || dados.codigo_barras || dados.codigoBarras;
+          if (codigoLido) {
+            setCodigoBarras(codigoLido);
             camposEncontrados.push('código de barras');
           }
 
-          if (dados.fornecedor && dados.fornecedor.trim().length > 2) {
-            setFornecedor(dados.fornecedor.trim());
+          const pagoALido = dados.beneficiario || dados.fornecedor;
+          if (pagoALido && pagoALido.trim().length > 2) {
+            setFornecedor(pagoALido.trim());
             camposEncontrados.push('pago a');
           }
 
@@ -384,7 +389,7 @@ export function FormBoleto({
             ? await criarBoletosRecorrentes(payload, quantidadeMeses)
             : await criarBoleto(payload);
 
-      if (!resultado.sucesso) {
+      if (!resultado.ok) {
         setErro(resultado.erro || 'Ocorreu um erro ao salvar.');
         setSalvando(false);
         return;
