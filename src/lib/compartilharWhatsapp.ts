@@ -1,6 +1,7 @@
 import { Boleto } from '@/types/boleto';
 import { formatarMoeda } from './formatadores';
 import { situacaoBoleto } from './datas';
+import { PDFDocument } from 'pdf-lib';
 
 function formatarDataBR(iso: string): string {
   if (!iso) return '';
@@ -9,13 +10,13 @@ function formatarDataBR(iso: string): string {
 }
 
 export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]): string {
-  const totalGeral = boletos.reduce((acc, b) => acc + Number(b.valor), 0);
+  const totalGeral = boletos.reduce((acc, b) => acc + Number(b.valor || 0), 0);
   const totalPendente = boletos
     .filter((b) => b.status !== 'pago')
-    .reduce((acc, b) => acc + Number(b.valor), 0);
+    .reduce((acc, b) => acc + Number(b.valor || 0), 0);
   const totalPago = boletos
     .filter((b) => b.status === 'pago')
-    .reduce((acc, b) => acc + Number(b.valor), 0);
+    .reduce((acc, b) => acc + Number(b.valor || 0), 0);
 
   const linhas: string[] = [
     `*${titulo}*`,
@@ -39,17 +40,75 @@ export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]):
           ? 'Atrasado'
           : `Venc. ${formatarDataBR(b.data_vencimento)}`;
 
+    const nomePrincipal = b.fornecedor || b.descricao || 'Conta';
     const carroTexto = b.veiculo_placa ? ` [${b.veiculo_placa}]` : '';
-    const descTexto = b.descricao ? ` (${b.descricao})` : '';
+    const descTexto = b.fornecedor && b.descricao ? ` (${b.descricao})` : '';
     const valorTexto =
-      Number(b.valor) === 0 ? 'Em aberto' : formatarMoeda(Number(b.valor));
+      Number(b.valor || 0) === 0 ? 'Em aberto' : formatarMoeda(Number(b.valor));
 
     linhas.push(
-      `${index + 1}. ${icone} *${b.fornecedor}*${carroTexto}${descTexto} — *${valorTexto}* (${detalheStatus})`
+      `${index + 1}. ${icone} *${nomePrincipal}*${carroTexto}${descTexto} — *${valorTexto}* (${detalheStatus})`
     );
   });
 
   return linhas.join('\n');
+}
+
+async function gerarPdfUnificadoBoletos(
+  boletos: Boleto[],
+  nomeArquivoFinal: string
+): Promise<File | null> {
+  const comAnexo = boletos.filter((b) => Boolean(b.boleto_path));
+  if (comAnexo.length === 0) return null;
+
+  const pdfFinal = await PDFDocument.create();
+  let paginasAdicionadas = 0;
+
+  for (const b of comAnexo) {
+    try {
+      const resp = await fetch(`/api/boletos/${b.id}/arquivo?tipo=boleto`);
+      if (!resp.ok) continue;
+      const contentType = resp.headers.get('content-type') || '';
+      const bytes = await resp.arrayBuffer();
+
+      if (contentType.includes('pdf') || (b.boleto_nome || '').toLowerCase().endsWith('.pdf')) {
+        const doc = await PDFDocument.load(bytes);
+        const paginas = await pdfFinal.copyPages(doc, doc.getPageIndices());
+        paginas.forEach((p) => {
+          pdfFinal.addPage(p);
+          paginasAdicionadas++;
+        });
+      } else if (contentType.startsWith('image/')) {
+        const img = contentType.includes('png')
+          ? await pdfFinal.embedPng(bytes)
+          : await pdfFinal.embedJpg(bytes);
+        const pageW = 595.28;
+        const pageH = 841.89;
+        const margem = 20;
+        const ratio = Math.min(
+          (pageW - margem * 2) / img.width,
+          (pageH - margem * 2) / img.height
+        );
+        const w = img.width * ratio;
+        const h = img.height * ratio;
+        const pagina = pdfFinal.addPage([pageW, pageH]);
+        pagina.drawImage(img, {
+          x: (pageW - w) / 2,
+          y: (pageH - h) / 2,
+          width: w,
+          height: h,
+        });
+        paginasAdicionadas++;
+      }
+    } catch (e) {
+      console.error('Erro ao incluir PDF do boleto:', b.id, e);
+    }
+  }
+
+  if (paginasAdicionadas === 0) return null;
+
+  const pdfBytes = await pdfFinal.save();
+  return new File([pdfBytes as BlobPart], nomeArquivoFinal, { type: 'application/pdf' });
 }
 
 export async function compartilharListaComAnexos(
@@ -64,12 +123,13 @@ export async function compartilharListaComAnexos(
 
     if (origem) {
       boletos.forEach((b) => {
+        const nome = b.fornecedor || b.descricao || 'Conta';
         if (b.boleto_path) {
-          linksAnexos.push(`📎 Boleto (${b.fornecedor}): ${origem}/api/boletos/${b.id}/arquivo?tipo=boleto`);
+          linksAnexos.push(`📎 Boleto (${nome}): ${origem}/api/boletos/${b.id}/arquivo?tipo=boleto`);
         }
         if (b.comprovante_path) {
           linksAnexos.push(
-            `🧾 Comprovante (${b.fornecedor}): ${origem}/api/boletos/${b.id}/arquivo?tipo=comprovante`
+            `🧾 Comprovante (${nome}): ${origem}/api/boletos/${b.id}/arquivo?tipo=comprovante`
           );
         }
       });
@@ -86,6 +146,7 @@ export async function compartilharListaComAnexos(
     return { erro: 'Não foi possível preparar o compartilhamento.' };
   }
 }
+
 export async function compartilharTodosPdfsWhatsapp(
   diaISO: string,
   boletos: Boleto[]
@@ -93,7 +154,47 @@ export async function compartilharTodosPdfsWhatsapp(
   try {
     const [ano, mes, dia] = diaISO.slice(0, 10).split('-');
     const dataBR = `${dia}/${mes}/${ano}`;
-    await compartilharListaComAnexos(`Boletos do dia ${dataBR}`, boletos);
+    const titulo = `Boletos Protego - ${dataBR}`;
+    const textoMensagem = formatarListaBoletosWhatsapp(titulo, boletos);
+
+    const arquivoUnificado = await gerarPdfUnificadoBoletos(
+      boletos,
+      `boletos-protego-${dia}-${mes}-${ano}.pdf`
+    );
+
+    if (
+      arquivoUnificado &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      (!navigator.canShare || navigator.canShare({ files: [arquivoUnificado] }))
+    ) {
+      try {
+        await navigator.share({
+          files: [arquivoUnificado],
+          title: titulo,
+          text: textoMensagem,
+        });
+        return { ok: true };
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          return { ok: true };
+        }
+      }
+    }
+
+    if (arquivoUnificado && typeof window !== 'undefined') {
+      const urlBlob = URL.createObjectURL(arquivoUnificado);
+      const a = document.createElement('a');
+      a.href = urlBlob;
+      a.download = arquivoUnificado.name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(urlBlob), 10000);
+    }
+
+    const urlWhatsapp = 'https://wa.me' + encodeURIComponent(textoMensagem);
+    window.open(urlWhatsapp, '_blank', 'noopener,noreferrer');
     return { ok: true };
   } catch (err: any) {
     return {
