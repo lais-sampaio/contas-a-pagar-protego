@@ -93,6 +93,7 @@ export function decodificarBoleto(codigoBruto: string): DadosBoletoLido | null {
     vencimento,
   };
 }
+
 function normalizarOCR(texto: string): string {
   return texto
     .replace(/[OoQq]/g, "0")
@@ -117,7 +118,7 @@ function extrairVencimentoDoTexto(texto: string): string | null {
   const padroes = [
     /pagar\s+(?:este\s+documento\s+)?at[eé]\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i,
     /data\s+de\s+vencimento[\s\S]{0,80}?(\d{2}\/\d{2}\/\d{4})/i,
-    /vencimento[\s\S]{0,40}?(\d{2}\/\d{2}\/\d{4})/i,
+    /vencimento[\s\S]{0,60}?(\d{2}\/\d{2}\/\d{4})/i,
   ];
   for (const regex of padroes) {
     const m = texto.match(regex);
@@ -131,12 +132,13 @@ function extrairVencimentoDoTexto(texto: string): string | null {
 
 function extrairValorDoTexto(texto: string): number | null {
   const padroes = [
-    /valor\s+a\s+recolher[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
-    /total\s+da\s+guia[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*[,\.]\d{2})/i,
-    /valor\s+total\s+do\s+documento[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
-    /valor\s+do\s+documento[\s\S]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
-    /valor\s+cobrado[\s\S]{0,30}?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s+a\s+recolher[\s\S]{0,60}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /total\s+da\s+guia[\s\S]{0,60}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*[,\.]\d{2})/i,
+    /valor\s+total\s+do\s+documento[\s\S]{0,60}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s+do\s+documento[\s\S]{0,60}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s+cobrado[\s\S]{0,50}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
     /valor\s*:\s*(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /r\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/i,
   ];
   for (const regex of padroes) {
     const m = texto.match(regex);
@@ -156,12 +158,11 @@ function extrairPixCopiaECola(texto: string): string {
   if (!m) return "";
   return m[1].replace(/\s+/g, "").trim();
 }
-
 export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   const limpo = normalizarOCR(texto);
 
   const regexBancario =
-    /\d{5}[\.\s-]?\d{5}[\s]*\d{5}[\.\s-]?\d{6}[\s]*\d{5}[\.\s-]?\d{6}[\s]*\d[\s]*\d{14}/;
+    /\d{5}[\.\s-]?\d{5}[\.\s]*\d{5}[\.\s-]?\d{6}[\.\s]*\d{5}[\.\s-]?\d{6}[\.\s]*\d[\.\s]*\d{14}/;
   const regexArrecadacao =
     /8\d{10}[\s-]?\d[\s]*\d{11}[\s-]?\d[\s]*\d{11}[\s-]?\d[\s]*\d{11}[\s-]?\d/;
 
@@ -209,10 +210,7 @@ export async function extrairDadosDePDF(
 ): Promise<DadosBoletoLido | null> {
   try {
     const pdfjs = await import("pdfjs-dist");
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-      "pdfjs-dist/build/pdf.worker.min.mjs",
-      import.meta.url
-    ).toString();
+    pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com{pdfjs.version}/build/pdf.worker.min.mjs`;
 
     const buffer = await file.arrayBuffer();
     const pdf = await pdfjs.getDocument({ data: buffer }).promise;
@@ -229,7 +227,7 @@ export async function extrairDadosDePDF(
     }
 
     const dadosTexto = extrairBoletoDeTexto(textoCompleto);
-    if (dadosTexto && (dadosTexto.linhaDigitavel || dadosTexto.valor)) {
+    if (dadosTexto && (dadosTexto.linhaDigitavel || dadosTexto.valor || dadosTexto.vencimento)) {
       return dadosTexto;
     }
 
@@ -252,23 +250,8 @@ export async function extrairDadosDePDF(
         if (dadosImg) return dadosImg;
       }
     }
-  } catch {
-    // Segue para fallback do servidor
-  }
-
-  try {
-    const formData = new FormData();
-    formData.append("file", file);
-    const resp = await fetch("/api/ler-boleto", {
-      method: "POST",
-      body: formData,
-    });
-    if (resp.ok) {
-      const json = await resp.json();
-      if (json.dados) return json.dados;
-    }
-  } catch {
-    // Falha silenciosa
+  } catch (e) {
+    console.error("Erro ao ler PDF no cliente:", e);
   }
 
   return null;
