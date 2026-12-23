@@ -160,7 +160,6 @@ async function unirArquivosPdf(arquivos: File[], nomeFinal: string): Promise<Fil
   const nomeLimpo = nomeFinal.replace(/\.[^/.]+$/, '') + '.pdf';
   return new File([pdfBytes as BlobPart], nomeLimpo, { type: 'application/pdf' });
 }
-
 interface FormBoletoProps {
   boletoInicial?: Boleto;
   dataPadrao?: string;
@@ -633,7 +632,7 @@ export function FormBoleto({
       return;
     }
 
-    if (!editando && dividirCarros) {
+    if (dividirCarros) {
       const linhasValidas = itensRateio.filter(
         (i) => i.veiculo.trim() || converterValorParaNumero(i.valorTexto) > 0
       );
@@ -653,12 +652,13 @@ export function FormBoleto({
         setErro(`Informe o valor de "${semValor.veiculo}".`);
         return;
       }
-      const somaRateio = Math.round(
-        linhasValidas.reduce(
-          (acc, i) => acc + converterValorParaNumero(i.valorTexto),
-          0
-        ) * 100
-      ) / 100;
+      const somaRateio =
+        Math.round(
+          linhasValidas.reduce(
+            (acc, i) => acc + converterValorParaNumero(i.valorTexto),
+            0
+          ) * 100
+        ) / 100;
       if (valorNumero > 0 && Math.abs(somaRateio - valorNumero) > 0.01) {
         setErro(
           `A soma do rateio (R$ ${somaRateio.toLocaleString('pt-BR', {
@@ -738,11 +738,13 @@ export function FormBoleto({
         comprovante_nome: compNome,
       };
 
-      if (!editando && dividirCarros) {
+      if (dividirCarros) {
         const linhasValidas = itensRateio.filter(
           (i) => i.veiculo.trim() && converterValorParaNumero(i.valorTexto) > 0
         );
-        for (const linha of linhasValidas) {
+
+        for (let idx = 0; idx < linhasValidas.length; idx++) {
+          const linha = linhasValidas[idx];
           const valorParte = converterValorParaNumero(linha.valorTexto);
           const obsRateio = [
             observacoes.trim(),
@@ -753,12 +755,18 @@ export function FormBoleto({
             .filter(Boolean)
             .join(' • ');
 
-          const resParte = await criarBoleto({
+          const payloadParte = {
             ...basePayload,
             veiculo_placa: linha.veiculo.trim(),
             valor: valorParte,
             observacoes: obsRateio,
-          });
+          };
+
+          const resParte =
+            idx === 0 && editando && boletoInicial
+              ? await atualizarBoleto(boletoInicial.id, payloadParte)
+              : await criarBoleto(payloadParte);
+
           if (!resParte.ok) {
             throw new Error(
               resParte.erro || `Erro ao salvar rateio de "${linha.veiculo}".`
@@ -792,6 +800,7 @@ export function FormBoleto({
       setSalvando(false);
     }
   };
+
   const algumItemLendo = loteBoletos.some((i) => i.lendo);
   const valorTotalBoleto = converterValorParaNumero(valorTexto);
   const somaTotalRateio =
@@ -799,7 +808,6 @@ export function FormBoleto({
       itensRateio.reduce((acc, i) => acc + converterValorParaNumero(i.valorTexto), 0) * 100
     ) / 100;
   const diferencaRateio = Math.round((valorTotalBoleto - somaTotalRateio) * 100) / 100;
-
   if (loteBoletos.length > 0) {
     return (
       <div className="space-y-4">
@@ -1116,16 +1124,14 @@ export function FormBoleto({
                 <span>🚗 Veículo / Placa</span>
                 <span className="text-xs font-normal text-slate-400">(opcional)</span>
               </label>
-              {!editando && (
-                <button
-                  type="button"
-                  onClick={ativarDivisaoCarros}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 rounded-md transition"
-                >
-                  <Split className="w-3 h-3" />
-                  Dividir entre carros
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={ativarDivisaoCarros}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 rounded-md transition"
+              >
+                <Split className="w-3 h-3" />
+                Dividir entre carros
+              </button>
             </div>
             <input
               type="text"
@@ -1271,245 +1277,3 @@ export function FormBoleto({
           </div>
         </div>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">
-            Data de Vencimento <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="date"
-            required
-            value={dataVencimento}
-            onChange={(e) => handleVencimentoChange(e.target.value)}
-            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
-          />
-        </div>
-
-        <div>
-          <label className="flex items-center justify-between text-sm font-medium text-slate-700 mb-1">
-            <span>Previsão de Pagamento</span>
-            {dataPrevista !== dataVencimento && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">
-                <CalendarClock className="w-3 h-3" />
-                Agendado
-              </span>
-            )}
-          </label>
-          <input
-            type="date"
-            required
-            value={dataPrevista}
-            onChange={(e) => {
-              setDataPrevista(e.target.value);
-              setDataPrevistaAlteradaManualmente(true);
-            }}
-            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
-          />
-        </div>
-      </div>
-
-      {!editando && !dividirCarros && (
-        <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 space-y-3">
-          <label className="flex items-center gap-2.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={repetirMensal}
-              onChange={(e) => setRepetirMensal(e.target.checked)}
-              className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
-            />
-            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-              🔄 Repetir todos os meses (conta fixa)
-            </span>
-          </label>
-
-          {repetirMensal && (
-            <div className="pt-2 border-t border-blue-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="text-xs text-slate-600">
-                Cria esta conta automaticamente todo mês no mesmo dia do vencimento.
-              </p>
-              <div className="flex items-center gap-2 shrink-0">
-                <label className="text-xs font-medium text-slate-700">Por quantos meses:</label>
-                <select
-                  value={quantidadeMeses}
-                  onChange={(e) => setQuantidadeMeses(Number(e.target.value))}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-blue-300 bg-white text-slate-800 focus:border-blue-500 outline-none"
-                >
-                  <option value={3}>3 meses</option>
-                  <option value={6}>6 meses</option>
-                  <option value={12}>12 meses (1 ano)</option>
-                  <option value={24}>24 meses (2 anos)</option>
-                </select>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {dataPrevista !== dataVencimento && (
-        <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 text-xs text-indigo-800 flex items-center gap-2">
-          <CalendarClock className="w-4 h-4 text-indigo-600 shrink-0" />
-          <span>
-            Esta conta aparecerá no calendário no dia{" "}
-            <strong>{formatarDataBR(dataPrevista)}</strong> (vencimento original em{" "}
-            <strong>{formatarDataBR(dataVencimento)}</strong>).
-          </span>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">
-            Categoria
-          </label>
-          <input
-            type="text"
-            list="categorias-lista"
-            value={categoria}
-            onChange={(e) => setCategoria(e.target.value)}
-            placeholder="Selecione ou digite..."
-            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
-          />
-          <datalist id="categorias-lista">
-            {CATEGORIAS_SUGERIDAS.map((cat) => (
-              <option key={cat} value={cat} />
-            ))}
-          </datalist>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">
-            Código de Barras / Linha Digitável
-          </label>
-          <input
-            type="text"
-            value={codigoBarras}
-            onChange={(e) => setCodigoBarras(e.target.value)}
-            placeholder="Opcional"
-            className="w-full px-3.5 py-2.5 text-sm font-mono rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
-          />
-        </div>
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
-          Observações
-        </label>
-        <textarea
-          rows={2}
-          value={observacoes}
-          onChange={(e) => setObservacoes(e.target.value)}
-          placeholder="Anotações extras sobre esta conta..."
-          className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition resize-none"
-        />
-      </div>
-
-      <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-3">
-        <label className="flex items-center gap-2.5 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={jaPago}
-            onChange={(e) => setJaPago(e.target.checked)}
-            className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300"
-          />
-          <span className="text-sm font-medium text-slate-800">
-            Esta conta já foi paga (cadastrar como paga)
-          </span>
-        </label>
-
-        {jaPago && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-emerald-200/70">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Data do Pagamento
-              </label>
-              <input
-                type="date"
-                required={jaPago}
-                value={dataPagamento}
-                onChange={(e) => setDataPagamento(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:border-emerald-500 outline-none"
-              />
-            </div>
-
-            <div>
-              <UploadArquivo
-                label="Comprovante de Pagamento (opcional)"
-                arquivoAtualNome={
-                  comprovanteSelecionado
-                    ? comprovanteSelecionado.name
-                    : comprovanteExistenteNome
-                }
-                onSelecionarArquivo={(file) => {
-                  setComprovanteSelecionado(file);
-                  if (!file) {
-                    setComprovanteExistenteNome(null);
-                    setComprovanteExistentePath(null);
-                  }
-                }}
-                permitirScanner={true}
-                tituloScanner="Escanear Comprovante de Pagamento"
-                prefixoScanner="comprovante"
-              />
-            </div>
-          </div>
-        )}
-      </div>
-
-      {erro && (
-        <div className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{erro}</span>
-        </div>
-      )}
-
-      <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-200">
-        {onCancelar ? (
-          <button
-            type="button"
-            onClick={onCancelar}
-            disabled={salvando}
-            className="px-4 py-2.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition"
-          >
-            Cancelar
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => router.back()}
-            disabled={salvando}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Voltar
-          </button>
-        )}
-
-        <button
-          type="submit"
-          disabled={salvando || lendoBoleto || juntandoPdf}
-          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-xl shadow-sm transition"
-        >
-          {salvando ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Salvando...
-            </>
-          ) : (
-            <>
-              <Save className="w-4 h-4" />
-              {editando
-                ? 'Salvar Alterações'
-                : dividirCarros
-                  ? `Cadastrar ${itensRateio.filter((i) => i.veiculo.trim()).length} Partes`
-                  : repetirMensal
-                    ? `Gerar ${quantidadeMeses} Meses`
-                    : 'Cadastrar Conta'}
-            </>
-          )}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-export default FormBoleto;
