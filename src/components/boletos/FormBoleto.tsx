@@ -13,6 +13,8 @@ import {
   FilePlus2,
   Layers,
   Trash2,
+  Split,
+  Plus,
 } from 'lucide-react';
 import { PDFDocument } from 'pdf-lib';
 import { Boleto } from '@/types/boleto';
@@ -41,6 +43,12 @@ interface ItemLoteBoleto {
   categoria: string;
   lendo: boolean;
   lidoComSucesso: boolean;
+}
+
+interface ItemRateio {
+  id: string;
+  veiculo: string;
+  valorTexto: string;
 }
 
 function nomeArquivoParaDescricao(nomeArquivo: string): string {
@@ -205,6 +213,12 @@ export function FormBoleto({
   const [categoria, setCategoria] = useState(boletoInicial?.categoria || '');
   const [observacoes, setObservacoes] = useState(boletoInicial?.observacoes || '');
 
+  const [dividirCarros, setDividirCarros] = useState(false);
+  const [itensRateio, setItensRateio] = useState<ItemRateio[]>([
+    { id: 'r-1', veiculo: '', valorTexto: '' },
+    { id: 'r-2', veiculo: '', valorTexto: '' },
+  ]);
+
   const [repetirMensal, setRepetirMensal] = useState(false);
   const [quantidadeMeses, setQuantidadeMeses] = useState(12);
 
@@ -258,7 +272,69 @@ export function FormBoleto({
     if (!texto) return 0;
     const limpo = texto.replace(/\./g, '').replace(',', '.');
     const num = parseFloat(limpo);
-    return isNaN(num) ? 0 : num;
+    return isNaN(num) ? 0 : Math.round(num * 100) / 100;
+  };
+
+  const ativarDivisaoCarros = () => {
+    setDividirCarros(true);
+    setItensRateio([
+      { id: `r-${Date.now()}-1`, veiculo: veiculoPlaca || '', valorTexto: '' },
+      { id: `r-${Date.now()}-2`, veiculo: '', valorTexto: '' },
+    ]);
+  };
+
+  const adicionarLinhaRateio = () => {
+    setItensRateio((prev) => [
+      ...prev,
+      { id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, veiculo: '', valorTexto: '' },
+    ]);
+  };
+
+  const removerLinhaRateio = (id: string) => {
+    setItensRateio((prev) => (prev.length > 2 ? prev.filter((i) => i.id !== id) : prev));
+  };
+
+  const atualizarLinhaRateio = (
+    id: string,
+    campo: 'veiculo' | 'valorTexto',
+    valor: string
+  ) => {
+    setItensRateio((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              [campo]:
+                campo === 'valorTexto'
+                  ? formatarMoedaDigitada(valor)
+                  : valor.toUpperCase(),
+            }
+          : item
+      )
+    );
+  };
+
+  const dividirIgualmenteRateio = () => {
+    const total = converterValorParaNumero(valorTexto);
+    if (total <= 0 || itensRateio.length === 0) return;
+
+    const totalCentavos = Math.round(total * 100);
+    const qtd = itensRateio.length;
+    const baseCentavos = Math.floor(totalCentavos / qtd);
+    const resto = totalCentavos - baseCentavos * qtd;
+
+    setItensRateio((prev) =>
+      prev.map((item, idx) => {
+        const centavosLinha = baseCentavos + (idx < resto ? 1 : 0);
+        return {
+          ...item,
+          valorTexto: (centavosLinha / 100).toLocaleString('pt-BR', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          }),
+        };
+      })
+    );
   };
 
   const handleVencimentoChange = (novaData: string) => {
@@ -344,7 +420,6 @@ export function FormBoleto({
       setLendoBoleto(false);
     }
   };
-
   const handleSelecionarVariosBoletos = async (files: File[]) => {
     setErro(null);
     setMensagemLeitura(null);
@@ -434,6 +509,7 @@ export function FormBoleto({
   const removerItemLote = (id: string) => {
     setLoteBoletos((prev) => prev.filter((item) => item.id !== id));
   };
+
   const handleSalvarLote = async () => {
     setErro(null);
 
@@ -537,7 +613,6 @@ export function FormBoleto({
       setJuntandoPdf(false);
     }
   };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErro(null);
@@ -556,6 +631,45 @@ export function FormBoleto({
     if (!dataVencimento) {
       setErro('Informe a data de vencimento.');
       return;
+    }
+
+    if (!editando && dividirCarros) {
+      const linhasValidas = itensRateio.filter(
+        (i) => i.veiculo.trim() || converterValorParaNumero(i.valorTexto) > 0
+      );
+      if (linhasValidas.length < 2) {
+        setErro('Preencha pelo menos 2 carros/setores para dividir o valor.');
+        return;
+      }
+      const semNome = linhasValidas.find((i) => !i.veiculo.trim());
+      if (semNome) {
+        setErro('Informe o carro/placa em todas as linhas do rateio.');
+        return;
+      }
+      const semValor = linhasValidas.find(
+        (i) => converterValorParaNumero(i.valorTexto) <= 0
+      );
+      if (semValor) {
+        setErro(`Informe o valor de "${semValor.veiculo}".`);
+        return;
+      }
+      const somaRateio = Math.round(
+        linhasValidas.reduce(
+          (acc, i) => acc + converterValorParaNumero(i.valorTexto),
+          0
+        ) * 100
+      ) / 100;
+      if (valorNumero > 0 && Math.abs(somaRateio - valorNumero) > 0.01) {
+        setErro(
+          `A soma do rateio (R$ ${somaRateio.toLocaleString('pt-BR', {
+            minimumFractionDigits: 2,
+          })}) está diferente do valor total do boleto (R$ ${valorNumero.toLocaleString(
+            'pt-BR',
+            { minimumFractionDigits: 2 }
+          )}).`
+        );
+        return;
+      }
     }
 
     setSalvando(true);
@@ -606,7 +720,7 @@ export function FormBoleto({
         (arquivoSelecionado ? nomeArquivoParaDescricao(arquivoSelecionado.name) : '') ||
         fornecedor.trim();
 
-      const payload = {
+      const basePayload = {
         fornecedor: fornecedor.trim(),
         veiculo_placa: veiculoPlaca.trim(),
         descricao: descricaoFinal,
@@ -624,17 +738,46 @@ export function FormBoleto({
         comprovante_nome: compNome,
       };
 
-      const resultado =
-        editando && boletoInicial
-          ? await atualizarBoleto(boletoInicial.id, payload)
-          : repetirMensal && quantidadeMeses > 1
-            ? await criarBoletosRecorrentes(payload, quantidadeMeses)
-            : await criarBoleto(payload);
+      if (!editando && dividirCarros) {
+        const linhasValidas = itensRateio.filter(
+          (i) => i.veiculo.trim() && converterValorParaNumero(i.valorTexto) > 0
+        );
+        for (const linha of linhasValidas) {
+          const valorParte = converterValorParaNumero(linha.valorTexto);
+          const obsRateio = [
+            observacoes.trim(),
+            `Rateio do boleto total de R$ ${valorNumero.toLocaleString('pt-BR', {
+              minimumFractionDigits: 2,
+            })}`,
+          ]
+            .filter(Boolean)
+            .join(' • ');
 
-      if (!resultado.ok) {
-        setErro(resultado.erro || 'Ocorreu um erro ao salvar.');
-        setSalvando(false);
-        return;
+          const resParte = await criarBoleto({
+            ...basePayload,
+            veiculo_placa: linha.veiculo.trim(),
+            valor: valorParte,
+            observacoes: obsRateio,
+          });
+          if (!resParte.ok) {
+            throw new Error(
+              resParte.erro || `Erro ao salvar rateio de "${linha.veiculo}".`
+            );
+          }
+        }
+      } else {
+        const resultado =
+          editando && boletoInicial
+            ? await atualizarBoleto(boletoInicial.id, basePayload)
+            : repetirMensal && quantidadeMeses > 1
+              ? await criarBoletosRecorrentes(basePayload, quantidadeMeses)
+              : await criarBoleto(basePayload);
+
+        if (!resultado.ok) {
+          setErro(resultado.erro || 'Ocorreu um erro ao salvar.');
+          setSalvando(false);
+          return;
+        }
       }
 
       if (onSucesso) {
@@ -650,6 +793,12 @@ export function FormBoleto({
     }
   };
   const algumItemLendo = loteBoletos.some((i) => i.lendo);
+  const valorTotalBoleto = converterValorParaNumero(valorTexto);
+  const somaTotalRateio =
+    Math.round(
+      itensRateio.reduce((acc, i) => acc + converterValorParaNumero(i.valorTexto), 0) * 100
+    ) / 100;
+  const diferencaRateio = Math.round((valorTotalBoleto - somaTotalRateio) * 100) / 100;
 
   if (loteBoletos.length > 0) {
     return (
@@ -939,7 +1088,7 @@ export function FormBoleto({
 
         <div>
           <label className="flex items-center justify-between text-sm font-medium text-slate-700 mb-1">
-            <span>Valor (R$)</span>
+            <span>Valor Total (R$)</span>
             <span className="text-[11px] font-normal text-slate-500">
               Deixe 0,00 se estiver em aberto
             </span>
@@ -959,35 +1108,169 @@ export function FormBoleto({
           </div>
         </div>
       </div>
+      {!dividirCarros ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+                <span>🚗 Veículo / Placa</span>
+                <span className="text-xs font-normal text-slate-400">(opcional)</span>
+              </label>
+              {!editando && (
+                <button
+                  type="button"
+                  onClick={ativarDivisaoCarros}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 rounded-md transition"
+                >
+                  <Split className="w-3 h-3" />
+                  Dividir entre carros
+                </button>
+              )}
+            </div>
+            <input
+              type="text"
+              value={veiculoPlaca}
+              onChange={(e) => setVeiculoPlaca(e.target.value.toUpperCase())}
+              placeholder="Ex: CRETA - ABC1D23 ou BYD KING"
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+            />
+          </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="flex items-center gap-1.5 text-sm font-medium text-slate-700 mb-1">
-            <span>🚗 Veículo / Placa</span>
-            <span className="text-xs font-normal text-slate-400">(opcional)</span>
-          </label>
-          <input
-            type="text"
-            value={veiculoPlaca}
-            onChange={(e) => setVeiculoPlaca(e.target.value.toUpperCase())}
-            placeholder="Ex: CRETA - ABC1D23 ou BYD KING"
-            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
-          />
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Descrição / Referência
+            </label>
+            <input
+              type="text"
+              value={descricao}
+              onChange={(e) => setDescricao(e.target.value)}
+              placeholder="Preenchido pelo nome do arquivo..."
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+            />
+          </div>
         </div>
+      ) : (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Descrição / Referência
+            </label>
+            <input
+              type="text"
+              value={descricao}
+              onChange={(e) => setDescricao(e.target.value)}
+              placeholder="Preenchido pelo nome do arquivo..."
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+            />
+          </div>
 
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">
-            Descrição / Referência
-          </label>
-          <input
-            type="text"
-            value={descricao}
-            onChange={(e) => setDescricao(e.target.value)}
-            placeholder="Preenchido pelo nome do arquivo..."
-            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
-          />
+          <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-sky-950">
+                <Split className="w-4 h-4 text-sky-600" />
+                <span>Divisão de valor por carro / setor</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {valorTotalBoleto > 0 && (
+                  <button
+                    type="button"
+                    onClick={dividirIgualmenteRateio}
+                    className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"
+                  >
+                    Dividir igual
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDividirCarros(false)}
+                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-white/80"
+                >
+                  Cancelar divisão
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {itensRateio.map((linha, idx) => (
+                <div key={linha.id} className="flex items-center gap-2">
+                  <span className="w-5 text-xs font-bold text-sky-800">{idx + 1}.</span>
+                  <input
+                    type="text"
+                    value={linha.veiculo}
+                    onChange={(e) =>
+                      atualizarLinhaRateio(linha.id, 'veiculo', e.target.value)
+                    }
+                    placeholder="Carro / Placa ou Loja (ex: DENZA - VBC5C74)"
+                    className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold focus:border-sky-500 outline-none"
+                  />
+                  <div className="relative w-36 shrink-0">
+                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400">
+                      R$
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={linha.valorTexto}
+                      onChange={(e) =>
+                        atualizarLinhaRateio(linha.id, 'valorTexto', e.target.value)
+                      }
+                      placeholder="0,00"
+                      className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 py-2 text-xs font-bold text-right focus:border-sky-500 outline-none"
+                    />
+                  </div>
+                  {itensRateio.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => removerLinhaRateio(linha.id)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                      aria-label="Remover linha"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-sky-200/70">
+              <button
+                type="button"
+                onClick={adicionarLinhaRateio}
+                className="inline-flex items-center gap-1 rounded-lg bg-white border border-sky-300 px-2.5 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Adicionar outro carro
+              </button>
+
+              <div className="text-xs text-slate-700">
+                <span>Soma do rateio: </span>
+                <strong className="text-slate-900">
+                  R$ {somaTotalRateio.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                </strong>
+                {valorTotalBoleto > 0 && (
+                  <span
+                    className={`ml-2 font-semibold ${
+                      Math.abs(diferencaRateio) < 0.01
+                        ? 'text-emerald-700'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    {Math.abs(diferencaRateio) < 0.01
+                      ? '(Batendo certinho ✓)'
+                      : diferencaRateio > 0
+                        ? `(Faltam R$ ${diferencaRateio.toLocaleString('pt-BR', {
+                            minimumFractionDigits: 2,
+                          })})`
+                        : `(Passou R$ ${Math.abs(diferencaRateio).toLocaleString('pt-BR', {
+                            minimumFractionDigits: 2,
+                          })})`}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -1025,7 +1308,7 @@ export function FormBoleto({
         </div>
       </div>
 
-      {!editando && (
+      {!editando && !dividirCarros && (
         <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 space-y-3">
           <label className="flex items-center gap-2.5 cursor-pointer select-none">
             <input
@@ -1216,9 +1499,11 @@ export function FormBoleto({
               <Save className="w-4 h-4" />
               {editando
                 ? 'Salvar Alterações'
-                : repetirMensal
-                  ? `Gerar ${quantidadeMeses} Meses`
-                  : 'Cadastrar Conta'}
+                : dividirCarros
+                  ? `Cadastrar ${itensRateio.filter((i) => i.veiculo.trim()).length} Partes`
+                  : repetirMensal
+                    ? `Gerar ${quantidadeMeses} Meses`
+                    : 'Cadastrar Conta'}
             </>
           )}
         </button>
