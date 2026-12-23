@@ -34,12 +34,21 @@ interface ItemLoteBoleto {
   id: string;
   arquivo: File;
   fornecedor: string;
+  descricao: string;
   valorTexto: string;
   dataVencimento: string;
   codigoBarras: string;
   categoria: string;
   lendo: boolean;
   lidoComSucesso: boolean;
+}
+
+function nomeArquivoParaDescricao(nomeArquivo: string): string {
+  return nomeArquivo
+    .replace(/\.[^/.]+$/, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function formatarDataBR(iso: string): string {
@@ -272,11 +281,12 @@ export function FormBoleto({
       return;
     }
 
-    const fornecedorEstavaVazio = !fornecedor.trim();
-    if (fornecedorEstavaVazio) {
-      const nomeSemExtensao = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
-      setFornecedor(nomeSemExtensao);
+    const nomeLimpo = nomeArquivoParaDescricao(file.name);
+    if (!descricao.trim() && nomeLimpo) {
+      setDescricao(nomeLimpo);
     }
+
+    const fornecedorEstavaVazio = !fornecedor.trim();
 
     setLendoBoleto(true);
     try {
@@ -285,7 +295,7 @@ export function FormBoleto({
 
       if (dados?.beneficiario && fornecedorEstavaVazio) {
         setFornecedor(dados.beneficiario);
-        camposEncontrados.push('fornecedor');
+        camposEncontrados.push('pago a');
       }
 
       if (dados?.valor && dados.valor > 0) {
@@ -314,13 +324,13 @@ export function FormBoleto({
       if (camposEncontrados.length > 0) {
         setMensagemLeitura({
           tipo: 'sucesso',
-          texto: `Leitura automática identificou: ${camposEncontrados.join(', ')}. Confira os dados antes de salvar.`,
+          texto: `Leitura automática identificou: ${camposEncontrados.join(', ')}. Nome do arquivo colocado na descrição.`,
         });
       } else {
         setMensagemLeitura({
           tipo: 'aviso',
           texto:
-            'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
+            'Nome do arquivo preenchido na descrição. Preencha o campo "Pago a" e os demais dados.',
         });
       }
     } catch (err) {
@@ -328,7 +338,7 @@ export function FormBoleto({
       setMensagemLeitura({
         tipo: 'aviso',
         texto:
-          'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
+          'Nome do arquivo preenchido na descrição. Preencha o campo "Pago a" e os demais dados.',
       });
     } finally {
       setLendoBoleto(false);
@@ -342,7 +352,8 @@ export function FormBoleto({
     const itensIniciais: ItemLoteBoleto[] = files.map((file, idx) => ({
       id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
       arquivo: file,
-      fornecedor: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+      fornecedor: '',
+      descricao: nomeArquivoParaDescricao(file.name),
       valorTexto: '',
       dataVencimento: dataBase,
       codigoBarras: '',
@@ -398,7 +409,12 @@ export function FormBoleto({
     id: string,
     campo: keyof Pick<
       ItemLoteBoleto,
-      'fornecedor' | 'valorTexto' | 'dataVencimento' | 'codigoBarras' | 'categoria'
+      | 'fornecedor'
+      | 'descricao'
+      | 'valorTexto'
+      | 'dataVencimento'
+      | 'codigoBarras'
+      | 'categoria'
     >,
     valor: string
   ) => {
@@ -425,7 +441,7 @@ export function FormBoleto({
 
     const semFornecedor = loteBoletos.find((item) => !item.fornecedor.trim());
     if (semFornecedor) {
-      setErro(`Informe o fornecedor do arquivo "${semFornecedor.arquivo.name}".`);
+      setErro(`Informe o campo "Pago a" do arquivo "${semFornecedor.arquivo.name}".`);
       return;
     }
 
@@ -440,10 +456,13 @@ export function FormBoleto({
     try {
       for (const item of loteBoletos) {
         const upload = await enviarArquivo(item.arquivo, 'boletos');
+        const descricaoFinal =
+          item.descricao.trim() || nomeArquivoParaDescricao(item.arquivo.name);
+
         const payload = {
           fornecedor: item.fornecedor.trim(),
           veiculo_placa: veiculoPlaca.trim(),
-          descricao: descricao.trim(),
+          descricao: descricaoFinal,
           valor: converterValorParaNumero(item.valorTexto),
           data_vencimento: item.dataVencimento,
           data_pagamento_prevista: item.dataVencimento,
@@ -582,10 +601,15 @@ export function FormBoleto({
         compNome = null;
       }
 
+      const descricaoFinal =
+        descricao.trim() ||
+        (arquivoSelecionado ? nomeArquivoParaDescricao(arquivoSelecionado.name) : '') ||
+        fornecedor.trim();
+
       const payload = {
         fornecedor: fornecedor.trim(),
         veiculo_placa: veiculoPlaca.trim(),
-        descricao: descricao.trim(),
+        descricao: descricaoFinal,
         valor: valorNumero,
         data_vencimento: dataVencimento,
         data_pagamento_prevista: dataPrevista || dataVencimento,
@@ -638,7 +662,7 @@ export function FormBoleto({
                 {loteBoletos.length} boletos selecionados para distribuir no calendário
               </p>
               <p className="text-xs text-blue-700">
-                Cada arquivo será cadastrado separadamente na data do seu vencimento.
+                A descrição já foi preenchida com o nome de cada arquivo. Informe apenas &quot;Pago a&quot; onde estiver vazio.
               </p>
             </div>
           </div>
@@ -696,8 +720,22 @@ export function FormBoleto({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div className="sm:col-span-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Descrição (nome do arquivo)
+                  </label>
+                  <input
+                    type="text"
+                    value={item.descricao}
+                    onChange={(e) =>
+                      atualizarItemLote(item.id, 'descricao', e.target.value)
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 focus:bg-white focus:border-blue-500 outline-none"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     Pago a *
                   </label>
@@ -707,10 +745,13 @@ export function FormBoleto({
                     onChange={(e) =>
                       atualizarItemLote(item.id, 'fornecedor', e.target.value)
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 outline-none"
+                    placeholder="Digite quem vai receber..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-blue-500 outline-none"
                   />
                 </div>
+              </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     Valor (R$)
@@ -740,21 +781,21 @@ export function FormBoleto({
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-500 outline-none"
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Código de Barras / Linha Digitável
-                </label>
-                <input
-                  type="text"
-                  value={item.codigoBarras}
-                  onChange={(e) =>
-                    atualizarItemLote(item.id, 'codigoBarras', e.target.value)
-                  }
-                  placeholder="Opcional"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-mono focus:border-blue-500 outline-none"
-                />
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Código de Barras / Linha Digitável
+                  </label>
+                  <input
+                    type="text"
+                    value={item.codigoBarras}
+                    onChange={(e) =>
+                      atualizarItemLote(item.id, 'codigoBarras', e.target.value)
+                    }
+                    placeholder="Opcional"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono focus:border-blue-500 outline-none"
+                  />
+                </div>
               </div>
             </div>
           ))}
@@ -942,7 +983,7 @@ export function FormBoleto({
             type="text"
             value={descricao}
             onChange={(e) => setDescricao(e.target.value)}
-            placeholder="Ex: Conta fixa mensal, IPVA, Revisão..."
+            placeholder="Preenchido pelo nome do arquivo..."
             className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
           />
         </div>
