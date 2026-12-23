@@ -22,6 +22,7 @@ import {
 import { enviarArquivo, removerArquivoEnviado } from '@/lib/storage';
 import UploadArquivo from './UploadArquivo';
 import { hojeISO } from '@/lib/datas';
+import { extrairDadosDePDF, extrairDadosDeImagem } from '@/lib/leitorBoleto';
 
 function formatarDataBR(iso: string): string {
   if (!iso) return '';
@@ -196,63 +197,47 @@ export function FormBoleto({
     if (file.type === 'application/pdf' || file.type.startsWith('image/')) {
       setLendoBoleto(true);
       try {
-        const formData = new FormData();
-        formData.append('arquivo', file);
+        const dados =
+          file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+            ? await extrairDadosDePDF(file)
+            : await extrairDadosDeImagem(file);
 
-        const resp = await fetch('/api/ler-boleto', {
-          method: 'POST',
-          body: formData,
-        });
+        const camposEncontrados: string[] = [];
 
-        if (resp.ok) {
-          const bruto = await resp.json();
-          const dados = bruto?.dados || bruto;
-          const camposEncontrados: string[] = [];
+        if (dados?.valor && dados.valor > 0) {
+          setValorTexto(
+            Number(dados.valor).toLocaleString('pt-BR', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })
+          );
+          camposEncontrados.push('valor');
+        }
 
-          const valorLido = Number(dados.valor);
-          if (valorLido && valorLido > 0) {
-            setValorTexto(
-              valorLido.toLocaleString('pt-BR', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })
-            );
-            camposEncontrados.push('valor');
+        if (dados?.vencimento) {
+          setDataVencimento(dados.vencimento);
+          if (!dataPrevistaAlteradaManualmente) {
+            setDataPrevista(dados.vencimento);
           }
+          camposEncontrados.push('vencimento');
+        }
 
-          const vencimentoLido = dados.vencimento || dados.data_vencimento;
-          if (vencimentoLido) {
-            setDataVencimento(vencimentoLido);
-            if (!dataPrevistaAlteradaManualmente) {
-              setDataPrevista(vencimentoLido);
-            }
-            camposEncontrados.push('vencimento');
-          }
+        if (dados?.linhaDigitavel) {
+          setCodigoBarras(dados.linhaDigitavel);
+          camposEncontrados.push('código de barras');
+        }
 
-          const codigoLido = dados.linhaDigitavel || dados.codigo_barras || dados.codigoBarras;
-          if (codigoLido) {
-            setCodigoBarras(codigoLido);
-            camposEncontrados.push('código de barras');
-          }
-
-          const pagoALido = dados.beneficiario || dados.fornecedor;
-          if (pagoALido && pagoALido.trim().length > 2) {
-            setFornecedor(pagoALido.trim());
-            camposEncontrados.push('pago a');
-          }
-
-          if (camposEncontrados.length > 0) {
-            setMensagemLeitura({
-              tipo: 'sucesso',
-              texto: `Leitura automática identificou: ${camposEncontrados.join(', ')}. Confira os dados antes de salvar.`,
-            });
-          } else {
-            setMensagemLeitura({
-              tipo: 'aviso',
-              texto:
-                'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
-            });
-          }
+        if (camposEncontrados.length > 0) {
+          setMensagemLeitura({
+            tipo: 'sucesso',
+            texto: `Leitura automática identificou: ${camposEncontrados.join(', ')}. Confira os dados antes de salvar.`,
+          });
+        } else {
+          setMensagemLeitura({
+            tipo: 'aviso',
+            texto:
+              'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
+          });
         }
       } catch (err) {
         console.error('Falha na leitura automática:', err);
