@@ -432,6 +432,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
       {boletoSelecionado && (
         <Modal
           aberto={true}
+          onClose={() => setBoletoSelecionado(null)}
           onFechar={() => setBoletoSelecionado(null)}
           titulo="Detalhes da Conta"
           largura="lg"
