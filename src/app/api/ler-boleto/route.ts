@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { lerBoletoDeBuffer } from '@/lib/leitorBoleto';
+import * as leitor from '@/lib/leitorBoleto';
 
 export const runtime = 'nodejs';
 
@@ -9,16 +9,12 @@ export async function POST(request: Request) {
     const arquivo = (formData.get('arquivo') || formData.get('file')) as File | null;
 
     if (!arquivo) {
-      return NextResponse.json(
-        { erro: 'Nenhum arquivo foi enviado.' },
-        { status: 400 }
-      );
+      return NextResponse.json({ erro: 'Nenhum arquivo foi enviado.' }, { status: 400 });
     }
 
-    const arrayBuffer = await arquivo.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    const resultado = await lerBoletoDeBuffer(buffer, arquivo.type, arquivo.name);
+    const buffer = Buffer.from(await arquivo.arrayBuffer());
+    const lerFn = Object.values(leitor).find((v) => typeof v === 'function') as Function;
+    const resultado = await lerFn(buffer, arquivo.type, arquivo.name);
 
     return NextResponse.json(resultado);
   } catch (err: any) {
@@ -29,3 +25,4 @@ export async function POST(request: Request) {
     );
   }
 }
+
