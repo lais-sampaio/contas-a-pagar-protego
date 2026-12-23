@@ -2,7 +2,33 @@ export interface DadosBoletoLido {
   linhaDigitavel: string;
   valor: number | null;
   vencimento: string | null;
+  beneficiario?: string | null;
 }
+
+const APELIDOS_CEDENTES: Array<{ termo: RegExp; nome: string }> = [
+  { termo: /naip\s+institui/i, nome: "Alelo" },
+  { termo: /\balelo\b/i, nome: "Alelo" },
+  { termo: /\benel\b/i, nome: "Enel" },
+  { termo: /\blight\b/i, nome: "Light" },
+  { termo: /\bcedae\b/i, nome: "Cedae" },
+  { termo: /aguas\s+do\s+rio|águas\s+do\s+rio/i, nome: "Águas do Rio" },
+  { termo: /\bnaturgy\b|\bceg\b/i, nome: "Naturgy" },
+  { termo: /\bvivo\b|telefonica\s+brasil/i, nome: "Vivo" },
+  { termo: /\bclaro\b/i, nome: "Claro" },
+  { termo: /\btim\b/i, nome: "TIM" },
+  { termo: /\boi\b\s+s\.?a/i, nome: "Oi" },
+  { termo: /localiza/i, nome: "Localiza" },
+  { termo: /movida/i, nome: "Movida" },
+  { termo: /unidas/i, nome: "Unidas" },
+  { termo: /sem\s+parar/i, nome: "Sem Parar" },
+  { termo: /veloe/i, nome: "Veloe" },
+  { termo: /conectcar/i, nome: "ConectCar" },
+  { termo: /porto\s+seguro/i, nome: "Porto Seguro" },
+  { termo: /bradesco\s+seguros/i, nome: "Bradesco Seguros" },
+  { termo: /tokio\s+marine/i, nome: "Tokio Marine" },
+  { termo: /allianz/i, nome: "Allianz" },
+  { termo: /sulamerica|sul\s+américa/i, nome: "SulAmérica" },
+];
 
 export function codigoBarrasParaLinhaDigitavel(codigo: string): string {
   const limpo = codigo.replace(/\D/g, "");
@@ -93,7 +119,6 @@ export function decodificarBoleto(codigoBruto: string): DadosBoletoLido | null {
     vencimento,
   };
 }
-
 function normalizarOCR(texto: string): string {
   return texto
     .replace(/[OoQq]/g, "0")
@@ -153,11 +178,26 @@ function extrairValorDoTexto(texto: string): number | null {
   return null;
 }
 
+function extrairBeneficiarioDoTexto(texto: string): string | null {
+  for (const item of APELIDOS_CEDENTES) {
+    if (item.termo.test(texto)) return item.nome;
+  }
+  const matchCedente = texto.match(
+    /(?:cedente|benefici[aá]rio)\s*:?\s*([A-ZÀ-Ú0-9][A-Za-zÀ-ÿ0-9\s\.\-&\/]{3,55}?)(?=\s+(?:vencimento|ag[eê]ncia|cnpj|cpf|data|local|nosso|n[uú]mero|\d{2}\/\d{2}\/\d{4}))/i
+  );
+  if (matchCedente && matchCedente[1]) {
+    const limpo = matchCedente[1].trim();
+    if (!/protego/i.test(limpo) && limpo.length >= 3) return limpo;
+  }
+  return null;
+}
+
 function extrairPixCopiaECola(texto: string): string {
   const m = texto.match(/(000201[0-9A-Za-z\.\-\/\*:+@\s]{30,350})/);
   if (!m) return "";
   return m[1].replace(/\s+/g, "").trim();
 }
+
 export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   const limpo = normalizarOCR(texto);
 
@@ -194,23 +234,26 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
 
   const valorTexto = extrairValorDoTexto(texto);
   const vencimentoTexto = extrairVencimentoDoTexto(texto);
+  const beneficiarioTexto = extrairBeneficiarioDoTexto(texto);
   const pixTexto = achado?.linhaDigitavel ? "" : extrairPixCopiaECola(texto);
 
-  if (!achado && !valorTexto && !vencimentoTexto && !pixTexto) return null;
+  if (!achado && !valorTexto && !vencimentoTexto && !pixTexto && !beneficiarioTexto) {
+    return null;
+  }
 
   return {
     linhaDigitavel: achado?.linhaDigitavel || pixTexto,
     valor: achado?.valor ?? valorTexto,
     vencimento: achado?.vencimento ?? vencimentoTexto,
+    beneficiario: beneficiarioTexto,
   };
 }
-
 export async function extrairDadosDePDF(
   file: File
 ): Promise<DadosBoletoLido | null> {
   try {
     const pdfjs = await import("pdfjs-dist");
-    pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com{pdfjs.version}/build/pdf.worker.min.mjs`;
+    pdfjs.GlobalWorkerOptions.workerSrc = `https://jsdelivr.net{pdfjs.version}/build/pdf.worker.min.mjs`;
 
     const buffer = await file.arrayBuffer();
     const pdf = await pdfjs.getDocument({ data: buffer }).promise;
@@ -227,7 +270,10 @@ export async function extrairDadosDePDF(
     }
 
     const dadosTexto = extrairBoletoDeTexto(textoCompleto);
-    if (dadosTexto && (dadosTexto.linhaDigitavel || dadosTexto.valor || dadosTexto.vencimento)) {
+    if (
+      dadosTexto &&
+      (dadosTexto.linhaDigitavel || dadosTexto.valor || dadosTexto.vencimento)
+    ) {
       return dadosTexto;
     }
 
@@ -247,11 +293,18 @@ export async function extrairDadosDePDF(
           type: "image/jpeg",
         });
         const dadosImg = await extrairDadosDeImagem(imgFile);
-        if (dadosImg) return dadosImg;
+        if (dadosImg) {
+          return {
+            ...dadosImg,
+            beneficiario: dadosImg.beneficiario || dadosTexto?.beneficiario || null,
+          };
+        }
       }
     }
+
+    if (dadosTexto) return dadosTexto;
   } catch (e) {
-    console.error("Erro ao ler PDF no cliente:", e);
+    console.error("Erro ao ler PDF:", e);
   }
 
   return null;
