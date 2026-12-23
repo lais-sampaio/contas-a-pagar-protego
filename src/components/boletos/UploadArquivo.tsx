@@ -1,15 +1,18 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Camera, FileText, Paperclip, X } from "lucide-react";
+import ScannerDocumentoModal from "./ScannerDocumentoModal";
 
 interface UploadArquivoProps {
   rotulo?: string;
   label?: string;
   arquivo?: File | null;
   arquivoAtualNome?: string | null;
-  onChange?: (file: File | null) => void;
-  onSelecionarArquivo?: (file: File | null) => void;
+  onChange?: (file: File | null, imagemLeitura?: File) => void;
+  onSelecionarArquivo?: (file: File | null, imagemLeitura?: File) => void;
+  multiplos?: boolean;
+  onSelecionarVariosArquivos?: (files: File[]) => void;
   permitirScanner?: boolean;
   tituloScanner?: string;
   prefixoScanner?: string;
@@ -23,22 +26,46 @@ export default function UploadArquivo({
   arquivoAtualNome,
   onChange,
   onSelecionarArquivo,
+  multiplos = false,
+  onSelecionarVariosArquivos,
+  permitirScanner = false,
+  tituloScanner = "Escanear Documento (PDF HD)",
+  prefixoScanner = "documento-escaneado",
   onAbrirScanner,
 }: UploadArquivoProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [scannerAberto, setScannerAberto] = useState(false);
 
   const textoLabel = rotulo || label || "Selecionar PDF ou imagem";
   const nomeExibido = arquivo ? arquivo.name : arquivoAtualNome || null;
 
-  function notificarMudanca(file: File | null) {
-    if (typeof onChange === "function") onChange(file);
-    if (typeof onSelecionarArquivo === "function") onSelecionarArquivo(file);
+  function notificarMudanca(file: File | null, imagemLeitura?: File) {
+    if (typeof onChange === "function") onChange(file, imagemLeitura);
+    if (typeof onSelecionarArquivo === "function") {
+      onSelecionarArquivo(file, imagemLeitura);
+    }
   }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] || null;
-    notificarMudanca(file);
+    const lista = Array.from(e.target.files || []);
     e.target.value = "";
+
+    if (lista.length === 0) return;
+
+    if (multiplos && lista.length > 1 && typeof onSelecionarVariosArquivos === "function") {
+      onSelecionarVariosArquivos(lista);
+      return;
+    }
+
+    notificarMudanca(lista[0]);
+  }
+
+  function abrirScanner() {
+    if (typeof onAbrirScanner === "function") {
+      onAbrirScanner();
+    } else {
+      setScannerAberto(true);
+    }
   }
 
   return (
@@ -47,6 +74,7 @@ export default function UploadArquivo({
         ref={inputRef}
         type="file"
         accept="application/pdf,image/*"
+        multiple={multiplos}
         onChange={handleFileChange}
         className="hidden"
       />
@@ -87,10 +115,10 @@ export default function UploadArquivo({
             <span>{textoLabel}</span>
           </button>
 
-          {typeof onAbrirScanner === "function" && (
+          {(permitirScanner || typeof onAbrirScanner === "function") && (
             <button
               type="button"
-              onClick={onAbrirScanner}
+              onClick={abrirScanner}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B2B44] px-3.5 py-3 text-sm font-medium text-white hover:bg-[#131F33]"
             >
               <Camera className="h-4 w-4" />
@@ -98,6 +126,18 @@ export default function UploadArquivo({
             </button>
           )}
         </div>
+      )}
+
+      {permitirScanner && (
+        <ScannerDocumentoModal
+          aberto={scannerAberto}
+          onFechar={() => setScannerAberto(false)}
+          onConcluir={(pdfFile, imagemRecortada) => {
+            notificarMudanca(pdfFile, imagemRecortada);
+          }}
+          titulo={tituloScanner}
+          prefixoArquivo={prefixoScanner}
+        />
       )}
     </div>
   );
