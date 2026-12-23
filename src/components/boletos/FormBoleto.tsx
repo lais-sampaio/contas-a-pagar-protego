@@ -11,6 +11,8 @@ import {
   ArrowLeft,
   CalendarClock,
   FilePlus2,
+  Layers,
+  Trash2,
 } from 'lucide-react';
 import { PDFDocument } from 'pdf-lib';
 import { Boleto } from '@/types/boleto';
@@ -22,12 +24,86 @@ import {
 import { enviarArquivo, removerArquivoEnviado } from '@/lib/storage';
 import UploadArquivo from './UploadArquivo';
 import { hojeISO } from '@/lib/datas';
-import { extrairDadosDePDF, extrairDadosDeImagem } from '@/lib/leitorBoleto';
+import {
+  DadosBoletoLido,
+  extrairDadosDePDF,
+  extrairDadosDeImagem,
+} from '@/lib/leitorBoleto';
+
+interface ItemLoteBoleto {
+  id: string;
+  arquivo: File;
+  fornecedor: string;
+  valorTexto: string;
+  dataVencimento: string;
+  codigoBarras: string;
+  categoria: string;
+  lendo: boolean;
+  lidoComSucesso: boolean;
+}
 
 function formatarDataBR(iso: string): string {
   if (!iso) return '';
   const [ano, mes, dia] = iso.slice(0, 10).split('-');
   return `${dia}/${mes}/${ano}`;
+}
+
+async function lerArquivoBoletoCompleto(
+  file: File,
+  imagemLeitura?: File
+): Promise<DadosBoletoLido | null> {
+  const ehPdf =
+    file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  const ehImagem =
+    file.type.startsWith('image/') ||
+    /\.(jpe?g|png|webp|heic)$/i.test(file.name);
+
+  if (imagemLeitura) {
+    const dadosScanner = await extrairDadosDeImagem(imagemLeitura);
+    if (
+      dadosScanner &&
+      (dadosScanner.valor || dadosScanner.vencimento || dadosScanner.linhaDigitavel)
+    ) {
+      return dadosScanner;
+    }
+  }
+
+  if (!ehPdf && !ehImagem) return null;
+
+  let dados = ehPdf
+    ? await extrairDadosDePDF(file)
+    : await extrairDadosDeImagem(file);
+
+  if (
+    ehPdf &&
+    (!dados || (!dados.valor && !dados.vencimento && !dados.linhaDigitavel))
+  ) {
+    try {
+      const formData = new FormData();
+      formData.append('arquivo', file);
+      const resp = await fetch('/api/ler-boleto', {
+        method: 'POST',
+        body: formData,
+      });
+      if (resp.ok) {
+        const json = await resp.json();
+        if (json?.dados) {
+          dados = {
+            linhaDigitavel:
+              dados?.linhaDigitavel || json.dados.linhaDigitavel || '',
+            valor: dados?.valor ?? json.dados.valor ?? null,
+            vencimento: dados?.vencimento ?? json.dados.vencimento ?? null,
+            beneficiario:
+              dados?.beneficiario || json.dados.beneficiario || null,
+          };
+        }
+      }
+    } catch (errApi) {
+      console.error('Fallback /api/ler-boleto falhou:', errApi);
+    }
+  }
+
+  return dados;
 }
 
 async function unirArquivosPdf(arquivos: File[], nomeFinal: string): Promise<File> {
@@ -71,6 +147,7 @@ async function unirArquivosPdf(arquivos: File[], nomeFinal: string): Promise<Fil
 interface FormBoletoProps {
   boletoInicial?: Boleto;
   dataPadrao?: string;
+  vencimentoInicial?: string;
   onSucesso?: () => void;
   onCancelar?: () => void;
 }
@@ -88,11 +165,14 @@ const CATEGORIAS_SUGERIDAS = [
 export function FormBoleto({
   boletoInicial,
   dataPadrao,
+  vencimentoInicial,
   onSucesso,
   onCancelar,
 }: FormBoletoProps) {
   const router = useRouter();
   const editando = Boolean(boletoInicial);
+  const dataBase =
+    boletoInicial?.data_vencimento || dataPadrao || vencimentoInicial || hojeISO();
 
   const [fornecedor, setFornecedor] = useState(boletoInicial?.fornecedor || '');
   const [veiculoPlaca, setVeiculoPlaca] = useState(boletoInicial?.veiculo_placa || '');
@@ -102,11 +182,9 @@ export function FormBoleto({
       ? Number(boletoInicial.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })
       : ''
   );
-  const [dataVencimento, setDataVencimento] = useState(
-    boletoInicial?.data_vencimento || dataPadrao || hojeISO()
-  );
+  const [dataVencimento, setDataVencimento] = useState(dataBase);
   const [dataPrevista, setDataPrevista] = useState(
-    boletoInicial?.data_pagamento_prevista || dataPadrao || hojeISO()
+    boletoInicial?.data_pagamento_prevista || dataBase
   );
   const [dataPrevistaAlteradaManualmente, setDataPrevistaAlteradaManualmente] = useState(
     Boolean(
@@ -142,6 +220,9 @@ export function FormBoleto({
     boletoInicial?.comprovante_path || null
   );
 
+  const [loteBoletos, setLoteBoletos] = useState<ItemLoteBoleto[]>([]);
+  const [salvandoLote, setSalvandoLote] = useState(false);
+
   const [lendoBoleto, setLendoBoleto] = useState(false);
   const [mensagemLeitura, setMensagemLeitura] = useState<{
     tipo: 'sucesso' | 'aviso';
@@ -150,19 +231,18 @@ export function FormBoleto({
   const [salvando, setSalvando] = useState(false);
   const [juntandoPdf, setJuntandoPdf] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const handleValorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const apenasDigitos = e.target.value.replace(/\D/g, '');
-    if (!apenasDigitos) {
-      setValorTexto('');
-      return;
-    }
+  const formatarMoedaDigitada = (valorBruto: string): string => {
+    const apenasDigitos = valorBruto.replace(/\D/g, '');
+    if (!apenasDigitos) return '';
     const numero = parseInt(apenasDigitos, 10) / 100;
-    setValorTexto(
-      numero.toLocaleString('pt-BR', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })
-    );
+    return numero.toLocaleString('pt-BR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  };
+
+  const handleValorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setValorTexto(formatarMoedaDigitada(e.target.value));
   };
 
   const converterValorParaNumero = (texto: string): number => {
@@ -179,7 +259,10 @@ export function FormBoleto({
     }
   };
 
-  const handleSelecionarArquivoBoleto = async (file: File | null) => {
+  const handleSelecionarArquivoBoleto = async (
+    file: File | null,
+    imagemLeitura?: File
+  ) => {
     setArquivoSelecionado(file);
     setMensagemLeitura(null);
 
@@ -195,102 +278,207 @@ export function FormBoleto({
       setFornecedor(nomeSemExtensao);
     }
 
-    const ehPdf =
-      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    const ehImagem =
-      file.type.startsWith('image/') ||
-      /\.(jpe?g|png|webp|heic)$/i.test(file.name);
+    setLendoBoleto(true);
+    try {
+      const dados = await lerArquivoBoletoCompleto(file, imagemLeitura);
+      const camposEncontrados: string[] = [];
 
-    if (ehPdf || ehImagem) {
-      setLendoBoleto(true);
-      try {
-        let dados = ehPdf
-          ? await extrairDadosDePDF(file)
-          : await extrairDadosDeImagem(file);
+      if (dados?.beneficiario && fornecedorEstavaVazio) {
+        setFornecedor(dados.beneficiario);
+        camposEncontrados.push('fornecedor');
+      }
 
-        if (
-          ehPdf &&
-          (!dados || (!dados.valor && !dados.vencimento && !dados.linhaDigitavel))
-        ) {
-          try {
-            const formData = new FormData();
-            formData.append('arquivo', file);
-            const resp = await fetch('/api/ler-boleto', {
-              method: 'POST',
-              body: formData,
-            });
-            if (resp.ok) {
-              const json = await resp.json();
-              if (json?.dados) {
-                dados = {
-                  linhaDigitavel:
-                    dados?.linhaDigitavel || json.dados.linhaDigitavel || '',
-                  valor: dados?.valor ?? json.dados.valor ?? null,
-                  vencimento: dados?.vencimento ?? json.dados.vencimento ?? null,
-                  beneficiario:
-                    dados?.beneficiario || json.dados.beneficiario || null,
-                };
-              }
-            }
-          } catch (errApi) {
-            console.error('Fallback /api/ler-boleto falhou:', errApi);
-          }
+      if (dados?.valor && dados.valor > 0) {
+        setValorTexto(
+          Number(dados.valor).toLocaleString('pt-BR', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })
+        );
+        camposEncontrados.push('valor');
+      }
+
+      if (dados?.vencimento) {
+        setDataVencimento(dados.vencimento);
+        if (!dataPrevistaAlteradaManualmente) {
+          setDataPrevista(dados.vencimento);
         }
+        camposEncontrados.push('vencimento');
+      }
 
-        const camposEncontrados: string[] = [];
+      if (dados?.linhaDigitavel) {
+        setCodigoBarras(dados.linhaDigitavel);
+        camposEncontrados.push('código de barras');
+      }
 
-        if (dados?.beneficiario && fornecedorEstavaVazio) {
-          setFornecedor(dados.beneficiario);
-          camposEncontrados.push('fornecedor');
-        }
-
-        if (dados?.valor && dados.valor > 0) {
-          setValorTexto(
-            Number(dados.valor).toLocaleString('pt-BR', {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })
-          );
-          camposEncontrados.push('valor');
-        }
-
-        if (dados?.vencimento) {
-          setDataVencimento(dados.vencimento);
-          if (!dataPrevistaAlteradaManualmente) {
-            setDataPrevista(dados.vencimento);
-          }
-          camposEncontrados.push('vencimento');
-        }
-
-        if (dados?.linhaDigitavel) {
-          setCodigoBarras(dados.linhaDigitavel);
-          camposEncontrados.push('código de barras');
-        }
-
-        if (camposEncontrados.length > 0) {
-          setMensagemLeitura({
-            tipo: 'sucesso',
-            texto: `Leitura automática identificou: ${camposEncontrados.join(', ')}. Confira os dados antes de salvar.`,
-          });
-        } else {
-          setMensagemLeitura({
-            tipo: 'aviso',
-            texto:
-              'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
-          });
-        }
-      } catch (err) {
-        console.error('Falha na leitura automática:', err);
+      if (camposEncontrados.length > 0) {
+        setMensagemLeitura({
+          tipo: 'sucesso',
+          texto: `Leitura automática identificou: ${camposEncontrados.join(', ')}. Confira os dados antes de salvar.`,
+        });
+      } else {
         setMensagemLeitura({
           tipo: 'aviso',
           texto:
             'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
         });
-      } finally {
-        setLendoBoleto(false);
+      }
+    } catch (err) {
+      console.error('Falha na leitura automática:', err);
+      setMensagemLeitura({
+        tipo: 'aviso',
+        texto:
+          'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
+      });
+    } finally {
+      setLendoBoleto(false);
+    }
+  };
+
+  const handleSelecionarVariosBoletos = async (files: File[]) => {
+    setErro(null);
+    setMensagemLeitura(null);
+
+    const itensIniciais: ItemLoteBoleto[] = files.map((file, idx) => ({
+      id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+      arquivo: file,
+      fornecedor: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+      valorTexto: '',
+      dataVencimento: dataBase,
+      codigoBarras: '',
+      categoria: categoria || '',
+      lendo: true,
+      lidoComSucesso: false,
+    }));
+
+    setLoteBoletos(itensIniciais);
+
+    for (const item of itensIniciais) {
+      try {
+        const dados = await lerArquivoBoletoCompleto(item.arquivo);
+        const achouAlgo = Boolean(
+          dados &&
+            (dados.beneficiario ||
+              (dados.valor && dados.valor > 0) ||
+              dados.vencimento ||
+              dados.linhaDigitavel)
+        );
+
+        setLoteBoletos((prev) =>
+          prev.map((atual) => {
+            if (atual.id !== item.id) return atual;
+            return {
+              ...atual,
+              fornecedor: dados?.beneficiario || atual.fornecedor,
+              valorTexto:
+                dados?.valor && dados.valor > 0
+                  ? Number(dados.valor).toLocaleString('pt-BR', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })
+                  : atual.valorTexto,
+              dataVencimento: dados?.vencimento || atual.dataVencimento,
+              codigoBarras: dados?.linhaDigitavel || atual.codigoBarras,
+              lendo: false,
+              lidoComSucesso: achouAlgo,
+            };
+          })
+        );
+      } catch {
+        setLoteBoletos((prev) =>
+          prev.map((atual) =>
+            atual.id === item.id ? { ...atual, lendo: false } : atual
+          )
+        );
       }
     }
   };
+
+  const atualizarItemLote = (
+    id: string,
+    campo: keyof Pick<
+      ItemLoteBoleto,
+      'fornecedor' | 'valorTexto' | 'dataVencimento' | 'codigoBarras' | 'categoria'
+    >,
+    valor: string
+  ) => {
+    setLoteBoletos((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              [campo]:
+                campo === 'valorTexto' ? formatarMoedaDigitada(valor) : valor,
+            }
+          : item
+      )
+    );
+  };
+
+  const removerItemLote = (id: string) => {
+    setLoteBoletos((prev) => prev.filter((item) => item.id !== id));
+  };
+  const handleSalvarLote = async () => {
+    setErro(null);
+
+    if (loteBoletos.length === 0) return;
+
+    const semFornecedor = loteBoletos.find((item) => !item.fornecedor.trim());
+    if (semFornecedor) {
+      setErro(`Informe o fornecedor do arquivo "${semFornecedor.arquivo.name}".`);
+      return;
+    }
+
+    const semVencimento = loteBoletos.find((item) => !item.dataVencimento);
+    if (semVencimento) {
+      setErro(`Informe o vencimento do arquivo "${semVencimento.arquivo.name}".`);
+      return;
+    }
+
+    setSalvandoLote(true);
+
+    try {
+      for (const item of loteBoletos) {
+        const upload = await enviarArquivo(item.arquivo, 'boletos');
+        const payload = {
+          fornecedor: item.fornecedor.trim(),
+          veiculo_placa: veiculoPlaca.trim(),
+          descricao: descricao.trim(),
+          valor: converterValorParaNumero(item.valorTexto),
+          data_vencimento: item.dataVencimento,
+          data_pagamento_prevista: item.dataVencimento,
+          codigo_barras: item.codigoBarras.trim(),
+          categoria: (item.categoria || categoria).trim(),
+          observacoes: observacoes.trim(),
+          status: 'pendente' as const,
+          data_pagamento: null,
+          boleto_path: upload.path,
+          boleto_nome: upload.nome,
+          comprovante_path: null,
+          comprovante_nome: null,
+        };
+
+        const resultado = await criarBoleto(payload);
+        if (!resultado.ok) {
+          throw new Error(
+            resultado.erro || `Falha ao salvar "${item.arquivo.name}".`
+          );
+        }
+      }
+
+      if (onSucesso) {
+        onSucesso();
+      } else {
+        router.push('/');
+        router.refresh();
+      }
+    } catch (err: any) {
+      console.error('Erro ao distribuir lote:', err);
+      setErro(err?.message || 'Erro ao salvar os boletos do lote.');
+      setSalvandoLote(false);
+    }
+  };
+
   const handleAnexarPaginaExtra = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const arquivoExtra = e.target.files?.[0];
     e.target.value = '';
@@ -437,6 +625,179 @@ export function FormBoleto({
       setSalvando(false);
     }
   };
+  const algumItemLendo = loteBoletos.some((i) => i.lendo);
+
+  if (loteBoletos.length > 0) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
+          <div className="flex items-center gap-2 text-blue-900">
+            <Layers className="h-5 w-5 text-blue-600 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold">
+                {loteBoletos.length} boletos selecionados para distribuir no calendário
+              </p>
+              <p className="text-xs text-blue-700">
+                Cada arquivo será cadastrado separadamente na data do seu vencimento.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={salvandoLote}
+            onClick={() => setLoteBoletos([])}
+            className="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-medium text-blue-800 hover:bg-blue-100"
+          >
+            Voltar ao modo individual
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          {loteBoletos.map((item, index) => (
+            <div
+              key={item.id}
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-700">
+                    {index + 1}
+                  </span>
+                  <span className="truncate text-xs font-medium text-slate-700">
+                    {item.arquivo.name}
+                  </span>
+                  {item.lendo ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Lendo...
+                    </span>
+                  ) : item.lidoComSucesso ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                      <CheckCircle2 className="h-3 w-3" />
+                      Lido
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                      <AlertCircle className="h-3 w-3" />
+                      Conferir
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={salvandoLote}
+                  onClick={() => removerItemLote(item.id)}
+                  aria-label="Remover item do lote"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Pago a *
+                  </label>
+                  <input
+                    type="text"
+                    value={item.fornecedor}
+                    onChange={(e) =>
+                      atualizarItemLote(item.id, 'fornecedor', e.target.value)
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Valor (R$)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={item.valorTexto}
+                    onChange={(e) =>
+                      atualizarItemLote(item.id, 'valorTexto', e.target.value)
+                    }
+                    placeholder="0,00"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-blue-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Vencimento *
+                  </label>
+                  <input
+                    type="date"
+                    value={item.dataVencimento}
+                    onChange={(e) =>
+                      atualizarItemLote(item.id, 'dataVencimento', e.target.value)
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-500 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Código de Barras / Linha Digitável
+                </label>
+                <input
+                  type="text"
+                  value={item.codigoBarras}
+                  onChange={(e) =>
+                    atualizarItemLote(item.id, 'codigoBarras', e.target.value)
+                  }
+                  placeholder="Opcional"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-mono focus:border-blue-500 outline-none"
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {erro && (
+          <div className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{erro}</span>
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-200">
+          <button
+            type="button"
+            disabled={salvandoLote}
+            onClick={() => setLoteBoletos([])}
+            className="px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl"
+          >
+            Cancelar Lote
+          </button>
+          <button
+            type="button"
+            disabled={salvandoLote || algumItemLendo}
+            onClick={() => void handleSalvarLote()}
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-xl shadow-sm transition"
+          >
+            {salvandoLote ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Distribuindo boletos...
+              </>
+            ) : (
+              <>
+                <Save className="w-4 h-4" />
+                Distribuir {loteBoletos.length} Boletos no Calendário
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
@@ -446,14 +807,16 @@ export function FormBoleto({
           </span>
           <span className="inline-flex items-center gap-1 text-xs text-blue-600 font-medium">
             <Sparkles className="w-3.5 h-3.5" />
-            Leitura automática de PDF/Foto
+            Leitura automática (1 ou vários PDFs/Fotos)
           </span>
         </div>
 
         <UploadArquivo
-          label="Anexar PDF, foto ou escanear com a câmera"
+          label="Anexar 1 ou vários PDFs, fotos ou escanear"
           arquivoAtualNome={arquivoSelecionado ? arquivoSelecionado.name : arquivoExistenteNome}
           onSelecionarArquivo={handleSelecionarArquivoBoleto}
+          multiplos={!editando}
+          onSelecionarVariosArquivos={handleSelecionarVariosBoletos}
           permitirScanner={true}
           tituloScanner="Escanear Boleto ou Conta"
           prefixoScanner="boleto"
@@ -662,8 +1025,8 @@ export function FormBoleto({
         <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 text-xs text-indigo-800 flex items-center gap-2">
           <CalendarClock className="w-4 h-4 text-indigo-600 shrink-0" />
           <span>
-            Esta conta aparecerá no calendário no dia{' '}
-            <strong>{formatarDataBR(dataPrevista)}</strong> (vencimento original em{' '}
+            Esta conta aparecerá no calendário no dia{" "}
+            <strong>{formatarDataBR(dataPrevista)}</strong> (vencimento original em{" "}
             <strong>{formatarDataBR(dataVencimento)}</strong>).
           </span>
         </div>
@@ -824,5 +1187,3 @@ export function FormBoleto({
 }
 
 export default FormBoleto;
-
-
