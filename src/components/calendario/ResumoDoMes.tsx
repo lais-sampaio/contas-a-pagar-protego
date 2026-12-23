@@ -307,7 +307,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                     type="text"
                     value={busca}
                     onChange={(e) => setBusca(e.target.value)}
-                    placeholder="Buscar pago a, veículo/placa..."
+                    placeholder="Buscar descrição, carro, pago a..."
                     className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:border-blue-500 outline-none"
                   />
                 </div>
@@ -339,9 +339,9 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
-                      <th className="py-2.5 px-3 font-semibold">Data Prevista</th>
+                      <th className="py-2.5 px-3 font-semibold">Data</th>
+                      <th className="py-2.5 px-3 font-semibold">Descrição / Carro</th>
                       <th className="py-2.5 px-3 font-semibold">Pago a</th>
-                      <th className="py-2.5 px-3 font-semibold hidden md:table-cell">Categoria</th>
                       <th className="py-2.5 px-3 font-semibold">Status</th>
                       <th className="py-2.5 px-3 font-semibold text-right">Valor</th>
                     </tr>
@@ -349,6 +349,9 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {boletosFiltrados.map((b) => {
                       const st = situacaoBoleto(b);
+                      const tituloPrincipal =
+                        b.descricao || b.fornecedor || 'Sem identificação';
+
                       return (
                         <tr
                           key={b.id}
@@ -358,24 +361,31 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                           <td className="py-2.5 px-3 whitespace-nowrap text-xs font-medium text-slate-700">
                             {formatarDataBR(b.data_pagamento_prevista)}
                           </td>
+
                           <td className="py-2.5 px-3">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-semibold text-slate-900">
-                                {b.fornecedor || b.descricao || 'Sem identificação'}
+                                {tituloPrincipal}
                               </span>
                               {b.veiculo_placa && (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
                                   🚗 {b.veiculo_placa}
                                 </span>
                               )}
                             </div>
-                            {b.fornecedor && b.descricao && (
-                              <p className="text-xs text-slate-500 truncate max-w-xs">{b.descricao}</p>
+                          </td>
+
+                          <td className="py-2.5 px-3">
+                            <span className="text-xs font-semibold text-slate-700">
+                              {b.fornecedor || '—'}
+                            </span>
+                            {b.categoria && (
+                              <span className="block text-[11px] text-slate-400">
+                                {b.categoria}
+                              </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 text-xs text-slate-500 hidden md:table-cell">
-                            {b.categoria || '—'}
-                          </td>
+
                           <td className="py-2.5 px-3 whitespace-nowrap">
                             {st === 'pago' && (
                               <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
@@ -398,6 +408,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                               </span>
                             )}
                           </td>
+
                           <td className="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
                             {Number(b.valor || 0) === 0 ? (
                               <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800">
