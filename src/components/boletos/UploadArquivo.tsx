@@ -1,97 +1,104 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { FileText, Paperclip, X } from "lucide-react";
-import { TAMANHO_MAXIMO, TIPOS_PERMITIDOS } from "@/lib/constantes";
-import { validarArquivo } from "@/lib/storage";
+import { useRef } from "react";
+import { Camera, FileText, Paperclip, X } from "lucide-react";
 
-interface Props {
-  rotulo: string;
-  arquivo: File | null;
-  onChange: (arquivo: File | null) => void;
+interface UploadArquivoProps {
+  rotulo?: string;
+  label?: string;
+  arquivo?: File | null;
+  arquivoAtualNome?: string | null;
+  onChange?: (file: File | null) => void;
+  onSelecionarArquivo?: (file: File | null) => void;
+  permitirScanner?: boolean;
+  tituloScanner?: string;
+  prefixoScanner?: string;
+  onAbrirScanner?: () => void;
 }
 
-export default function UploadArquivo({ rotulo, arquivo, onChange }: Props) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [erro, setErro] = useState<string | null>(null);
-  const [arrastando, setArrastando] = useState(false);
+export default function UploadArquivo({
+  rotulo,
+  label,
+  arquivo,
+  arquivoAtualNome,
+  onChange,
+  onSelecionarArquivo,
+  onAbrirScanner,
+}: UploadArquivoProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
-  function receber(file: File | undefined) {
-    if (!file) return;
-    const problema = validarArquivo(file);
-    if (problema) {
-      setErro(problema);
-      return;
-    }
-    setErro(null);
-    onChange(file);
+  const textoLabel = rotulo || label || "Selecionar PDF ou imagem";
+  const nomeExibido = arquivo ? arquivo.name : arquivoAtualNome || null;
+
+  function notificarMudanca(file: File | null) {
+    if (typeof onChange === "function") onChange(file);
+    if (typeof onSelecionarArquivo === "function") onSelecionarArquivo(file);
+  }
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] || null;
+    notificarMudanca(file);
+    e.target.value = "";
   }
 
   return (
-    <div>
-      <span className="mb-1 block text-sm font-medium text-slate-700">
-        {rotulo}
-      </span>
-
-      {arquivo ? (
-        <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <FileText className="h-4 w-4 shrink-0 text-emerald-700" />
-            <span className="truncate text-sm text-emerald-900">
-              {arquivo.name}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => onChange(null)}
-            className="rounded p-1 text-emerald-700 hover:bg-emerald-100"
-            aria-label="Remover arquivo"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setArrastando(true);
-          }}
-          onDragLeave={() => setArrastando(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setArrastando(false);
-            receber(e.dataTransfer.files?.[0]);
-          }}
-          className={`flex w-full flex-col items-center gap-1 rounded-lg border-2 border-dashed px-4 py-5 text-sm transition ${
-            arrastando
-              ? "border-emerald-500 bg-emerald-50"
-              : "border-slate-300 bg-white hover:border-emerald-400"
-          }`}
-        >
-          <Paperclip className="h-5 w-5 text-slate-400" />
-          <span className="text-slate-700">
-            Clique ou arraste o arquivo aqui
-          </span>
-          <span className="text-xs text-slate-500">
-            PDF, PNG, JPG ou WEBP, até {TAMANHO_MAXIMO / 1024 / 1024} MB
-          </span>
-        </button>
-      )}
-
+    <div className="space-y-2">
       <input
         ref={inputRef}
         type="file"
-        accept={TIPOS_PERMITIDOS.join(",")}
+        accept="application/pdf,image/*"
+        onChange={handleFileChange}
         className="hidden"
-        onChange={(e) => {
-          receber(e.target.files?.[0]);
-          e.target.value = "";
-        }}
       />
 
-      {erro && <p className="mt-1 text-sm text-red-600">{erro}</p>}
+      {nomeExibido ? (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm">
+          <div className="flex min-w-0 items-center gap-2 text-slate-800">
+            <FileText className="h-4 w-4 shrink-0 text-blue-600" />
+            <span className="truncate font-medium">{nomeExibido}</span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="rounded-lg px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50"
+            >
+              Trocar
+            </button>
+            <button
+              type="button"
+              onClick={() => notificarMudanca(null)}
+              aria-label="Remover arquivo"
+              className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-700 transition hover:border-blue-400 hover:bg-blue-50/40 hover:text-blue-700"
+          >
+            <Paperclip className="h-4 w-4 shrink-0" />
+            <span>{textoLabel}</span>
+          </button>
+
+          {typeof onAbrirScanner === "function" && (
+            <button
+              type="button"
+              onClick={onAbrirScanner}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B2B44] px-3.5 py-3 text-sm font-medium text-white hover:bg-[#131F33]"
+            >
+              <Camera className="h-4 w-4" />
+              <span>Escanear</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
