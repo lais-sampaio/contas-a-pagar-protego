@@ -30,7 +30,7 @@ export default function VisaoCalendarioComBusca({
   const mesParam = `${ano}-${String(mes + 1).padStart(2, '0')}`;
 
   const boletosDoMes = useMemo(() => {
-    return boletos.filter((b) => b.data_pagamento_prevista.startsWith(mesParam));
+    return boletos.filter((b) => (b.data_pagamento_prevista || '').startsWith(mesParam));
   }, [boletos, mesParam]);
 
   const boletosFiltrados = useMemo(() => {
@@ -42,15 +42,16 @@ export default function VisaoCalendarioComBusca({
 
       if (!termo) return true;
 
-      const valorFormatado = Number(boleto.valor).toFixed(2).replace('.', ',');
-      const valorPonto = Number(boleto.valor).toFixed(2);
+      const valorNumerico = Number(boleto.valor || 0);
+      const valorFormatado = valorNumerico.toFixed(2).replace('.', ',');
+      const valorPonto = valorNumerico.toFixed(2);
 
       return (
-        boleto.fornecedor.toLowerCase().includes(termo) ||
-        (boleto.veiculo_placa && boleto.veiculo_placa.toLowerCase().includes(termo)) ||
-        (boleto.descricao && boleto.descricao.toLowerCase().includes(termo)) ||
-        (boleto.categoria && boleto.categoria.toLowerCase().includes(termo)) ||
-        (boleto.observacoes && boleto.observacoes.toLowerCase().includes(termo)) ||
+        (boleto.fornecedor || '').toLowerCase().includes(termo) ||
+        (boleto.veiculo_placa || '').toLowerCase().includes(termo) ||
+        (boleto.descricao || '').toLowerCase().includes(termo) ||
+        (boleto.categoria || '').toLowerCase().includes(termo) ||
+        (boleto.observacoes || '').toLowerCase().includes(termo) ||
         valorFormatado.includes(termo) ||
         valorPonto.includes(termo)
       );
