@@ -68,7 +68,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
     let qtdAtrasados = 0;
 
     for (const b of boletos) {
-      const valor = Number(b.valor);
+      const valor = Number(b.valor || 0);
       totalGeral += valor;
 
       if (b.status === 'pago') {
@@ -109,13 +109,15 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
 
         if (!termo) return true;
         return (
-          b.fornecedor.toLowerCase().includes(termo) ||
-          (b.veiculo_placa && b.veiculo_placa.toLowerCase().includes(termo)) ||
-          (b.descricao && b.descricao.toLowerCase().includes(termo)) ||
-          (b.categoria && b.categoria.toLowerCase().includes(termo))
+          (b.fornecedor || '').toLowerCase().includes(termo) ||
+          (b.veiculo_placa || '').toLowerCase().includes(termo) ||
+          (b.descricao || '').toLowerCase().includes(termo) ||
+          (b.categoria || '').toLowerCase().includes(termo)
         );
       })
-      .sort((a, b) => a.data_pagamento_prevista.localeCompare(b.data_pagamento_prevista));
+      .sort((a, b) =>
+        (a.data_pagamento_prevista || '').localeCompare(b.data_pagamento_prevista || '')
+      );
   }, [boletos, filtro, busca]);
 
   const abrirComFiltro = (novoFiltro: FiltroRelatorio) => {
@@ -358,14 +360,16 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                           </td>
                           <td className="py-2.5 px-3">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold text-slate-900">{b.fornecedor}</span>
+                              <span className="font-semibold text-slate-900">
+                                {b.fornecedor || b.descricao || 'Sem identificação'}
+                              </span>
                               {b.veiculo_placa && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
                                   🚗 {b.veiculo_placa}
                                 </span>
                               )}
                             </div>
-                            {b.descricao && (
+                            {b.fornecedor && b.descricao && (
                               <p className="text-xs text-slate-500 truncate max-w-xs">{b.descricao}</p>
                             )}
                           </td>
@@ -395,7 +399,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                             )}
                           </td>
                           <td className="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
-                            {Number(b.valor) === 0 ? (
+                            {Number(b.valor || 0) === 0 ? (
                               <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800">
                                 Em aberto
                               </span>
@@ -414,7 +418,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
         )}
       </div>
 
-          {boletoSelecionado && (
+      {boletoSelecionado && (
         <Modal
           aberto={true}
           onFechar={() => setBoletoSelecionado(null)}
@@ -424,10 +428,8 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
           <CardBoleto boleto={boletoSelecionado} />
         </Modal>
       )}
-      </section>
+    </section>
   );
 };
 
 export default ResumoDoMes;
-
-
