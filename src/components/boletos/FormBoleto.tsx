@@ -189,20 +189,60 @@ export function FormBoleto({
       return;
     }
 
-    if (!fornecedor.trim()) {
+    const fornecedorEstavaVazio = !fornecedor.trim();
+    if (fornecedorEstavaVazio) {
       const nomeSemExtensao = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
       setFornecedor(nomeSemExtensao);
     }
 
-    if (file.type === 'application/pdf' || file.type.startsWith('image/')) {
+    const ehPdf =
+      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const ehImagem =
+      file.type.startsWith('image/') ||
+      /\.(jpe?g|png|webp|heic)$/i.test(file.name);
+
+    if (ehPdf || ehImagem) {
       setLendoBoleto(true);
       try {
-        const dados =
-          file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-            ? await extrairDadosDePDF(file)
-            : await extrairDadosDeImagem(file);
+        let dados = ehPdf
+          ? await extrairDadosDePDF(file)
+          : await extrairDadosDeImagem(file);
+
+        if (
+          ehPdf &&
+          (!dados || (!dados.valor && !dados.vencimento && !dados.linhaDigitavel))
+        ) {
+          try {
+            const formData = new FormData();
+            formData.append('arquivo', file);
+            const resp = await fetch('/api/ler-boleto', {
+              method: 'POST',
+              body: formData,
+            });
+            if (resp.ok) {
+              const json = await resp.json();
+              if (json?.dados) {
+                dados = {
+                  linhaDigitavel:
+                    dados?.linhaDigitavel || json.dados.linhaDigitavel || '',
+                  valor: dados?.valor ?? json.dados.valor ?? null,
+                  vencimento: dados?.vencimento ?? json.dados.vencimento ?? null,
+                  beneficiario:
+                    dados?.beneficiario || json.dados.beneficiario || null,
+                };
+              }
+            }
+          } catch (errApi) {
+            console.error('Fallback /api/ler-boleto falhou:', errApi);
+          }
+        }
 
         const camposEncontrados: string[] = [];
+
+        if (dados?.beneficiario && fornecedorEstavaVazio) {
+          setFornecedor(dados.beneficiario);
+          camposEncontrados.push('fornecedor');
+        }
 
         if (dados?.valor && dados.valor > 0) {
           setValorTexto(
@@ -241,12 +281,16 @@ export function FormBoleto({
         }
       } catch (err) {
         console.error('Falha na leitura automática:', err);
+        setMensagemLeitura({
+          tipo: 'aviso',
+          texto:
+            'Não foi possível extrair os dados automaticamente deste arquivo. Preencha os campos manualmente.',
+        });
       } finally {
         setLendoBoleto(false);
       }
     }
   };
-
   const handleAnexarPaginaExtra = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const arquivoExtra = e.target.files?.[0];
     e.target.value = '';
@@ -286,6 +330,7 @@ export function FormBoleto({
       setJuntandoPdf(false);
     }
   };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErro(null);
@@ -779,3 +824,5 @@ export function FormBoleto({
 }
 
 export default FormBoleto;
+
+
