@@ -30,30 +30,42 @@ const APELIDOS_CEDENTES: Array<{ termo: RegExp; nome: string }> = [
   { termo: /sulamerica|sul\s+américa/i, nome: "SulAmérica" },
 ];
 
+function calcularMod10(bloco: string): number {
+  let soma = 0;
+  let peso = 2;
+  for (let i = bloco.length - 1; i >= 0; i--) {
+    let mult = Number(bloco[i]) * peso;
+    if (mult > 9) mult = Math.floor(mult / 10) + (mult % 10);
+    soma += mult;
+    peso = peso === 2 ? 1 : 2;
+  }
+  const resto = soma % 10;
+  return resto === 0 ? 0 : 10 - resto;
+}
+
+function linhaDigitavelBancariaValida(d: string): boolean {
+  if (d.length !== 47 || d.startsWith("8")) return false;
+  const dv1 = calcularMod10(d.slice(0, 9));
+  const dv2 = calcularMod10(d.slice(10, 20));
+  const dv3 = calcularMod10(d.slice(21, 31));
+  return (
+    Number(d[9]) === dv1 &&
+    Number(d[20]) === dv2 &&
+    Number(d[31]) === dv3
+  );
+}
+
 export function codigoBarrasParaLinhaDigitavel(codigo: string): string {
   const limpo = codigo.replace(/\D/g, "");
   if (limpo.length === 47 || limpo.length === 48) return limpo;
   if (limpo.length !== 44) return limpo;
-
-  const mod10 = (bloco: string) => {
-    let soma = 0;
-    let peso = 2;
-    for (let i = bloco.length - 1; i >= 0; i--) {
-      let mult = Number(bloco[i]) * peso;
-      if (mult > 9) mult = Math.floor(mult / 10) + (mult % 10);
-      soma += mult;
-      peso = peso === 2 ? 1 : 2;
-    }
-    const resto = soma % 10;
-    return resto === 0 ? 0 : 10 - resto;
-  };
 
   if (limpo.startsWith("8")) {
     const b1 = limpo.slice(0, 11);
     const b2 = limpo.slice(11, 22);
     const b3 = limpo.slice(22, 33);
     const b4 = limpo.slice(33, 44);
-    return `${b1}${mod10(b1)}${b2}${mod10(b2)}${b3}${mod10(b3)}${b4}${mod10(b4)}`;
+    return `${b1}${calcularMod10(b1)}${b2}${calcularMod10(b2)}${b3}${calcularMod10(b3)}${b4}${calcularMod10(b4)}`;
   }
 
   const c1 = limpo.slice(0, 4) + limpo.slice(19, 24);
@@ -62,7 +74,7 @@ export function codigoBarrasParaLinhaDigitavel(codigo: string): string {
   const dvGeral = limpo.slice(4, 5);
   const fatorEValor = limpo.slice(5, 19);
 
-  return `${c1}${mod10(c1)}${c2}${mod10(c2)}${c3}${mod10(c3)}${dvGeral}${fatorEValor}`;
+  return `${c1}${calcularMod10(c1)}${c2}${calcularMod10(c2)}${c3}${calcularMod10(c3)}${dvGeral}${fatorEValor}`;
 }
 
 export function formatarLinhaDigitavel(digitos: string): string {
@@ -84,6 +96,10 @@ export function decodificarBoleto(codigoBruto: string): DadosBoletoLido | null {
     apenasDigitos.length === 44
       ? codigoBarrasParaLinhaDigitavel(apenasDigitos)
       : apenasDigitos.slice(0, 48);
+
+  if (linha.length === 47 && !linha.startsWith("8") && !linhaDigitavelBancariaValida(linha)) {
+    return null;
+  }
 
   let valor: number | null = null;
   let vencimento: string | null = null;
@@ -158,11 +174,12 @@ function extrairVencimentoDoTexto(texto: string): string | null {
 
 function extrairValorDoTexto(texto: string): number | null {
   const padroes = [
-    /valor\s+a\s+recolher[\s\S]{0,60}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
-    /total\s+da\s+guia[\s\S]{0,60}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*[,\.]\d{2})/i,
-    /valor\s+total\s+do\s+documento[\s\S]{0,60}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
-    /valor\s+do\s+documento[\s\S]{0,60}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
-    /valor\s+cobrado[\s\S]{0,50}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s+a\s+recolher[\s\S]{0,80}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /total\s+da\s+guia[\s\S]{0,80}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*[,\.]\d{2})/i,
+    /valor\s+total\s+do\s+documento[\s\S]{0,80}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s+do\s+documento[\s\S]{0,80}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s+cobrado[\s\S]{0,80}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /valor\s+total[\s\S]{0,80}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
     /valor\s*:\s*(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
     /r\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/i,
   ];
@@ -203,18 +220,28 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
   const limpo = normalizarOCR(texto);
 
   const regexBancario =
-    /\d{5}[\.\s-]?\d{5}[\.\s]*\d{5}[\.\s-]?\d{6}[\.\s]*\d{5}[\.\s-]?\d{6}[\.\s]*\d[\.\s]*\d{14}/;
+    /\d{5}[\.\s-]?\d{5}[\.\s-]*\d{5}[\.\s-]?\d{6}[\.\s-]*\d{5}[\.\s-]?\d{6}[\.\s-]*\d[\.\s-]*\d{14}/g;
   const regexArrecadacao =
-    /8\d{10}[\s-]?\d[\s]*\d{11}[\s-]?\d[\s]*\d{11}[\s-]?\d[\s]*\d{11}[\s-]?\d/;
+    /8\d{10}[\s-]?\d[\s-]*\d{11}[\s-]?\d[\s-]*\d{11}[\s-]?\d[\s-]*\d{11}[\s-]?\d/g;
 
   let achado: DadosBoletoLido | null = null;
 
-  const matchBancario = limpo.match(regexBancario);
-  if (matchBancario) achado = decodificarBoleto(matchBancario[0]);
+  const matchesBancarios = limpo.match(regexBancario);
+  if (matchesBancarios) {
+    for (const candidato of matchesBancarios) {
+      achado = decodificarBoleto(candidato);
+      if (achado) break;
+    }
+  }
 
   if (!achado) {
-    const matchArrecadacao = limpo.match(regexArrecadacao);
-    if (matchArrecadacao) achado = decodificarBoleto(matchArrecadacao[0]);
+    const matchesArrecadacao = limpo.match(regexArrecadacao);
+    if (matchesArrecadacao) {
+      for (const candidato of matchesArrecadacao) {
+        achado = decodificarBoleto(candidato);
+        if (achado) break;
+      }
+    }
   }
 
   if (!achado) {
@@ -225,12 +252,6 @@ export function extrairBoletoDeTexto(texto: string): DadosBoletoLido | null {
         if (achado) break;
       }
     }
-  }
-
-  if (!achado) {
-    const apenasDigitos = limpo.replace(/[^\d\s\.]/g, "");
-    const matchSequencia = apenasDigitos.match(/(?:\d[\s\.]*){47,48}/);
-    if (matchSequencia) achado = decodificarBoleto(matchSequencia[0]);
   }
 
   const valorTexto = extrairValorDoTexto(texto);
