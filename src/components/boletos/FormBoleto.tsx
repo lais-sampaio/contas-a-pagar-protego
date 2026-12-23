@@ -51,6 +51,31 @@ interface ItemRateio {
   valorTexto: string;
 }
 
+function parsearRateioExistente(veiculoPlaca?: string | null): ItemRateio[] | null {
+  if (!veiculoPlaca || !veiculoPlaca.includes('|')) return null;
+  const partes = veiculoPlaca
+    .split(/\s*\|\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (partes.length < 2) return null;
+
+  return partes.map((parte, idx) => {
+    const m = parte.match(/^(.+?)\s*•\s*R\$\s*([\d\.,]+)$/i);
+    if (m) {
+      return {
+        id: `r-init-${idx}`,
+        veiculo: m[1].trim(),
+        valorTexto: m[2].trim(),
+      };
+    }
+    return {
+      id: `r-init-${idx}`,
+      veiculo: parte,
+      valorTexto: '',
+    };
+  });
+}
+
 function nomeArquivoParaDescricao(nomeArquivo: string): string {
   return nomeArquivo
     .replace(/\.[^/.]+$/, '')
@@ -190,8 +215,12 @@ export function FormBoleto({
   const dataBase =
     boletoInicial?.data_vencimento || dataPadrao || vencimentoInicial || hojeISO();
 
+  const rateioInicial = parsearRateioExistente(boletoInicial?.veiculo_placa);
+
   const [fornecedor, setFornecedor] = useState(boletoInicial?.fornecedor || '');
-  const [veiculoPlaca, setVeiculoPlaca] = useState(boletoInicial?.veiculo_placa || '');
+  const [veiculoPlaca, setVeiculoPlaca] = useState(
+    rateioInicial ? '' : boletoInicial?.veiculo_placa || ''
+  );
   const [descricao, setDescricao] = useState(boletoInicial?.descricao || '');
   const [valorTexto, setValorTexto] = useState(
     boletoInicial?.valor !== undefined && boletoInicial?.valor !== null
@@ -212,11 +241,13 @@ export function FormBoleto({
   const [categoria, setCategoria] = useState(boletoInicial?.categoria || '');
   const [observacoes, setObservacoes] = useState(boletoInicial?.observacoes || '');
 
-  const [dividirCarros, setDividirCarros] = useState(false);
-  const [itensRateio, setItensRateio] = useState<ItemRateio[]>([
-    { id: 'r-1', veiculo: '', valorTexto: '' },
-    { id: 'r-2', veiculo: '', valorTexto: '' },
-  ]);
+  const [dividirCarros, setDividirCarros] = useState(Boolean(rateioInicial));
+  const [itensRateio, setItensRateio] = useState<ItemRateio[]>(
+    rateioInicial || [
+      { id: 'r-1', veiculo: '', valorTexto: '' },
+      { id: 'r-2', veiculo: '', valorTexto: '' },
+    ]
+  );
 
   const [repetirMensal, setRepetirMensal] = useState(false);
   const [quantidadeMeses, setQuantidadeMeses] = useState(12);
@@ -632,6 +663,8 @@ export function FormBoleto({
       return;
     }
 
+    let veiculoFinal = veiculoPlaca.trim();
+
     if (dividirCarros) {
       const linhasValidas = itensRateio.filter(
         (i) => i.veiculo.trim() || converterValorParaNumero(i.valorTexto) > 0
@@ -670,6 +703,16 @@ export function FormBoleto({
         );
         return;
       }
+
+      veiculoFinal = linhasValidas
+        .map(
+          (i) =>
+            `${i.veiculo.trim()} • R$ ${converterValorParaNumero(i.valorTexto).toLocaleString(
+              'pt-BR',
+              { minimumFractionDigits: 2 }
+            )}`
+        )
+        .join(' | ');
     }
 
     setSalvando(true);
@@ -720,9 +763,9 @@ export function FormBoleto({
         (arquivoSelecionado ? nomeArquivoParaDescricao(arquivoSelecionado.name) : '') ||
         fornecedor.trim();
 
-      const basePayload = {
+      const payload = {
         fornecedor: fornecedor.trim(),
-        veiculo_placa: veiculoPlaca.trim(),
+        veiculo_placa: veiculoFinal,
         descricao: descricaoFinal,
         valor: valorNumero,
         data_vencimento: dataVencimento,
@@ -738,54 +781,17 @@ export function FormBoleto({
         comprovante_nome: compNome,
       };
 
-      if (dividirCarros) {
-        const linhasValidas = itensRateio.filter(
-          (i) => i.veiculo.trim() && converterValorParaNumero(i.valorTexto) > 0
-        );
+      const resultado =
+        editando && boletoInicial
+          ? await atualizarBoleto(boletoInicial.id, payload)
+          : repetirMensal && quantidadeMeses > 1
+            ? await criarBoletosRecorrentes(payload, quantidadeMeses)
+            : await criarBoleto(payload);
 
-        for (let idx = 0; idx < linhasValidas.length; idx++) {
-          const linha = linhasValidas[idx];
-          const valorParte = converterValorParaNumero(linha.valorTexto);
-          const obsRateio = [
-            observacoes.trim(),
-            `Rateio do boleto total de R$ ${valorNumero.toLocaleString('pt-BR', {
-              minimumFractionDigits: 2,
-            })}`,
-          ]
-            .filter(Boolean)
-            .join(' • ');
-
-          const payloadParte = {
-            ...basePayload,
-            veiculo_placa: linha.veiculo.trim(),
-            valor: valorParte,
-            observacoes: obsRateio,
-          };
-
-          const resParte =
-            idx === 0 && editando && boletoInicial
-              ? await atualizarBoleto(boletoInicial.id, payloadParte)
-              : await criarBoleto(payloadParte);
-
-          if (!resParte.ok) {
-            throw new Error(
-              resParte.erro || `Erro ao salvar rateio de "${linha.veiculo}".`
-            );
-          }
-        }
-      } else {
-        const resultado =
-          editando && boletoInicial
-            ? await atualizarBoleto(boletoInicial.id, basePayload)
-            : repetirMensal && quantidadeMeses > 1
-              ? await criarBoletosRecorrentes(basePayload, quantidadeMeses)
-              : await criarBoleto(basePayload);
-
-        if (!resultado.ok) {
-          setErro(resultado.erro || 'Ocorreu um erro ao salvar.');
-          setSalvando(false);
-          return;
-        }
+      if (!resultado.ok) {
+        setErro(resultado.erro || 'Ocorreu um erro ao salvar.');
+        setSalvando(false);
+        return;
       }
 
       if (onSucesso) {
@@ -1078,7 +1084,6 @@ export function FormBoleto({
           </div>
         )}
       </div>
-
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -1116,6 +1121,7 @@ export function FormBoleto({
           </div>
         </div>
       </div>
+
       {!dividirCarros ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -1231,7 +1237,7 @@ export function FormBoleto({
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                       aria-label="Remover linha"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   )}
                 </div>
@@ -1244,7 +1250,7 @@ export function FormBoleto({
                 onClick={adicionarLinhaRateio}
                 className="inline-flex items-center gap-1 rounded-lg bg-white border border-sky-300 px-2.5 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="w-3.5 h-3.5" />
                 Adicionar outro carro
               </button>
 
@@ -1503,13 +1509,11 @@ export function FormBoleto({
           ) : (
             <>
               <Save className="w-4 h-4" />
-              {dividirCarros
-                ? `Salvar Rateio (${itensRateio.filter((i) => i.veiculo.trim()).length} Partes)`
-                : editando
-                  ? 'Salvar Alterações'
-                  : repetirMensal
-                    ? `Gerar ${quantidadeMeses} Meses`
-                    : 'Cadastrar Conta'}
+              {editando
+                ? 'Salvar Alterações'
+                : repetirMensal
+                  ? `Gerar ${quantidadeMeses} Meses`
+                  : 'Cadastrar Conta'}
             </>
           )}
         </button>
