@@ -119,6 +119,7 @@ export function decodificarBoleto(codigoBruto: string): DadosBoletoLido | null {
     vencimento,
   };
 }
+
 function normalizarOCR(texto: string): string {
   return texto
     .replace(/[OoQq]/g, "0")
@@ -253,7 +254,8 @@ export async function extrairDadosDePDF(
 ): Promise<DadosBoletoLido | null> {
   try {
     const pdfjs = await import("pdfjs-dist");
-    pdfjs.GlobalWorkerOptions.workerSrc = `https://jsdelivr.net{pdfjs.version}/build/pdf.worker.min.mjs`;
+    const cdnHost = "https://" + "cdn.jsdelivr.net";
+    pdfjs.GlobalWorkerOptions.workerSrc = `${cdnHost}/npm/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
 
     const buffer = await file.arrayBuffer();
     const pdf = await pdfjs.getDocument({ data: buffer }).promise;
