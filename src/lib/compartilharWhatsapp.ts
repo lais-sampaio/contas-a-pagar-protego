@@ -21,7 +21,6 @@ function abrirWhatsappDireto(textoMensagem: string) {
     return;
   }
 
-  // No PC: dispara direto o aplicativo WhatsApp Desktop instalado via protocolo whatsapp://
   const linkApp = document.createElement('a');
   linkApp.href = `whatsapp://send?text=${textoCodificado}`;
   document.body.appendChild(linkApp);
@@ -75,6 +74,28 @@ export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]):
   });
 
   return linhas.join('\n');
+}
+
+function montarMensagemComLinks(titulo: string, boletos: Boleto[]): string {
+  const textoMensagem = formatarListaBoletosWhatsapp(titulo, boletos);
+  const origem = typeof window !== 'undefined' ? window.location.origin : '';
+  const linksAnexos: string[] = [];
+
+  if (origem) {
+    boletos.forEach((b) => {
+      const nome = b.descricao || b.fornecedor || 'Conta';
+      if (b.boleto_path) {
+        linksAnexos.push(`📎 Boleto (${nome}): ${origem}/api/boletos/${b.id}/arquivo?tipo=boleto`);
+      }
+      if (b.comprovante_path) {
+        linksAnexos.push(
+          `🧾 Comprovante (${nome}): ${origem}/api/boletos/${b.id}/arquivo?tipo=comprovante`
+        );
+      }
+    });
+  }
+
+  return linksAnexos.length > 0 ? `${textoMensagem}\n\n${linksAnexos.join('\n')}` : textoMensagem;
 }
 
 async function gerarPdfUnificadoBoletos(
@@ -138,29 +159,8 @@ export async function compartilharListaComAnexos(
   titulo: string,
   boletos: Boleto[]
 ): Promise<{ erro?: string }> {
-  const textoMensagem = formatarListaBoletosWhatsapp(titulo, boletos);
-
   try {
-    const origem = typeof window !== 'undefined' ? window.location.origin : '';
-    const linksAnexos: string[] = [];
-
-    if (origem) {
-      boletos.forEach((b) => {
-        const nome = b.descricao || b.fornecedor || 'Conta';
-        if (b.boleto_path) {
-          linksAnexos.push(`📎 Boleto (${nome}): ${origem}/api/boletos/${b.id}/arquivo?tipo=boleto`);
-        }
-        if (b.comprovante_path) {
-          linksAnexos.push(
-            `🧾 Comprovante (${nome}): ${origem}/api/boletos/${b.id}/arquivo?tipo=comprovante`
-          );
-        }
-      });
-    }
-
-    const mensagemFinal =
-      linksAnexos.length > 0 ? `${textoMensagem}\n\n${linksAnexos.join('\n')}` : textoMensagem;
-
+    const mensagemFinal = montarMensagemComLinks(titulo, boletos);
     abrirWhatsappDireto(mensagemFinal);
     return {};
   } catch (err) {
@@ -184,13 +184,9 @@ export async function compartilharTodosPdfsWhatsapp(
       `boletos-protego-${dia}-${mes}-${ano}.pdf`
     );
 
-    const ehCelular =
-      typeof navigator !== 'undefined' &&
-      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-
     if (
-      ehCelular &&
       arquivoUnificado &&
+      typeof navigator !== 'undefined' &&
       typeof navigator.share === 'function' &&
       (!navigator.canShare || navigator.canShare({ files: [arquivoUnificado] }))
     ) {
@@ -208,29 +204,11 @@ export async function compartilharTodosPdfsWhatsapp(
       }
     }
 
-    if (arquivoUnificado && typeof window !== 'undefined') {
-      const urlBlob = URL.createObjectURL(arquivoUnificado);
-      const a = document.createElement('a');
-      a.href = urlBlob;
-      a.download = arquivoUnificado.name;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(urlBlob), 10000);
-    }
+    // Fallback se o navegador atual não suportar envio nativo de arquivos: abre o WhatsApp App com resumo e links
+    const mensagemComLinks = montarMensagemComLinks(titulo, boletos);
+    abrirWhatsappDireto(mensagemComLinks);
 
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(textoMensagem).catch(() => {});
-    }
-
-    abrirWhatsappDireto(textoMensagem);
-
-    return {
-      ok: true,
-      aviso: arquivoUnificado
-        ? `PDF "${arquivoUnificado.name}" baixado e WhatsApp App aberto. Anexe o arquivo baixado na conversa.`
-        : 'WhatsApp App aberto com o resumo das contas.',
-    };
+    return { ok: true };
   } catch (err: any) {
     return {
       ok: false,
@@ -238,3 +216,4 @@ export async function compartilharTodosPdfsWhatsapp(
     };
   }
 }
+
