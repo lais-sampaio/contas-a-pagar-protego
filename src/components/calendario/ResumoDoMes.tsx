@@ -11,6 +11,8 @@ import {
   Search,
   Share2,
   Loader2,
+  FileDown,
+  Printer,
 } from 'lucide-react';
 import { Boleto } from '@/types/boleto';
 import { formatarMoeda } from '@/lib/formatadores';
@@ -18,6 +20,7 @@ import { situacaoBoleto } from '@/lib/datas';
 import Modal from '@/components/ui/Modal';
 import { CardBoleto } from '@/components/boletos/CardBoleto';
 import { compartilharListaComAnexos } from '@/lib/compartilharWhatsapp';
+import { gerarRelatorioTabelaPdf } from '@/lib/gerarRelatorioPdf';
 
 const NOMES_MESES = [
   'Janeiro',
@@ -62,6 +65,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
   const [busca, setBusca] = useState('');
   const [boletoSelecionado, setBoletoSelecionado] = useState<Boleto | null>(null);
   const [compartilhando, setCompartilhando] = useState(false);
+  const [gerandoPdf, setGerandoPdf] = useState(false);
 
   const ehAnual = mes === undefined;
   const tituloPeriodo = ehAnual ? `Ano de ${ano}` : `${NOMES_MESES[mes] ?? ''} de ${ano}`;
@@ -133,10 +137,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
     setRelatorioAberto(true);
   };
 
-  const handleCompartilharRelatorio = async () => {
-    if (boletosFiltrados.length === 0) return;
-    setCompartilhando(true);
-
+  const obterTituloRelatorio = () => {
     const rotuloFiltro =
       filtro === 'pagos'
         ? 'Contas Pagas'
@@ -146,9 +147,24 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
             ? 'Contas Atrasadas'
             : 'Relatório Geral';
 
-    const titulo = `${rotuloFiltro} - ${tituloPeriodo}`;
-    await compartilharListaComAnexos(titulo, boletosFiltrados);
+    return `${rotuloFiltro} - ${tituloPeriodo}`;
+  };
+
+  const handleCompartilharRelatorio = async () => {
+    if (boletosFiltrados.length === 0) return;
+    setCompartilhando(true);
+    await compartilharListaComAnexos(obterTituloRelatorio(), boletosFiltrados);
     setCompartilhando(false);
+  };
+
+  const handleExportarPdf = async (modo: 'baixar' | 'imprimir') => {
+    if (boletosFiltrados.length === 0) return;
+    setGerandoPdf(true);
+    try {
+      await gerarRelatorioTabelaPdf(obterTituloRelatorio(), boletosFiltrados, modo);
+    } finally {
+      setGerandoPdf(false);
+    }
   };
   return (
     <section className="space-y-4">
@@ -285,7 +301,7 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
 
         {relatorioAberto && (
           <div className="p-4 sm:p-5 border-t border-slate-200 space-y-4">
-            <div className="flex flex-col md:flex-row gap-3 justify-between">
+            <div className="flex flex-col lg:flex-row gap-3 justify-between">
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { id: 'todos', label: `Todas (${boletos.length})` },
@@ -308,8 +324,8 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                 ))}
               </div>
 
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1 sm:w-64">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 sm:w-56">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -321,19 +337,45 @@ const ResumoDoMes = ({ boletos, ano, mes }: ResumoDoMesProps) => {
                 </div>
 
                 {boletosFiltrados.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleCompartilharRelatorio}
-                    disabled={compartilhando}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition shrink-0"
-                  >
-                    {compartilhando ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Share2 className="w-3.5 h-3.5" />
-                    )}
-                    WhatsApp
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleExportarPdf('baixar')}
+                      disabled={gerandoPdf}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition shrink-0"
+                    >
+                      {gerandoPdf ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileDown className="w-3.5 h-3.5" />
+                      )}
+                      Baixar PDF
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleExportarPdf('imprimir')}
+                      disabled={gerandoPdf}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition shrink-0"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Imprimir
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleCompartilharRelatorio}
+                      disabled={compartilhando}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition shrink-0"
+                    >
+                      {compartilhando ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5" />
+                      )}
+                      WhatsApp
+                    </button>
+                  </>
                 )}
               </div>
             </div>
