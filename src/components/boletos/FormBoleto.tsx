@@ -51,7 +51,7 @@ interface ItemRateio {
   valorTexto: string;
 }
 
-function parsearRateioExistente(veiculoPlaca?: string | null): ItemRateio[] | null {
+function parsearRateioExistente(veiculoPlaca?: string | null): ItemRateio | null {
   if (!veiculoPlaca || !veiculoPlaca.includes('|')) return null;
   const partes = veiculoPlaca
     .split(/\s*\|\s*/)
@@ -64,8 +64,8 @@ function parsearRateioExistente(veiculoPlaca?: string | null): ItemRateio[] | nu
     if (m) {
       return {
         id: `r-init-${idx}`,
-        veiculo: m[1].trim(),
-        valorTexto: m[2].trim(),
+        veiculo: m.trim(),
+        valorTexto: m.trim(),
       };
     }
     return {
@@ -148,7 +148,7 @@ async function lerArquivoBoletoCompleto(
   return dados;
 }
 
-async function unirArquivosPdf(arquivos: File[], nomeFinal: string): Promise<File> {
+async function unirArquivosPdf(arquivos: File, nomeFinal: string): Promise<File> {
   const pdfFinal = await PDFDocument.create();
 
   for (const arq of arquivos) {
@@ -185,6 +185,7 @@ async function unirArquivosPdf(arquivos: File[], nomeFinal: string): Promise<Fil
   const nomeLimpo = nomeFinal.replace(/\.[^/.]+$/, '') + '.pdf';
   return new File([pdfBytes as BlobPart], nomeLimpo, { type: 'application/pdf' });
 }
+
 interface FormBoletoProps {
   boletoInicial?: Boleto;
   dataPadrao?: string;
@@ -251,6 +252,7 @@ export function FormBoleto({
 
   const [repetirMensal, setRepetirMensal] = useState(false);
   const [quantidadeMeses, setQuantidadeMeses] = useState(12);
+  const [mesesSeguintesEmAberto, setMesesSeguintesEmAberto] = useState(false);
 
   const [jaPago, setJaPago] = useState(boletoInicial?.status === 'pago');
   const [dataPagamento, setDataPagamento] = useState(
@@ -273,7 +275,7 @@ export function FormBoleto({
     boletoInicial?.comprovante_path || null
   );
 
-  const [loteBoletos, setLoteBoletos] = useState<ItemLoteBoleto[]>([]);
+  const [loteBoletos, setLoteBoletos] = useState<ItemLoteBoleto[]>();
   const [salvandoLote, setSalvandoLote] = useState(false);
 
   const [lendoBoleto, setLendoBoleto] = useState(false);
@@ -450,6 +452,7 @@ export function FormBoleto({
       setLendoBoleto(false);
     }
   };
+
   const handleSelecionarVariosBoletos = async (files: File[]) => {
     setErro(null);
     setMensagemLeitura(null);
@@ -603,7 +606,6 @@ export function FormBoleto({
       setSalvandoLote(false);
     }
   };
-
   const handleAnexarPaginaExtra = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const arquivoExtra = e.target.files?.[0];
     e.target.value = '';
@@ -785,7 +787,11 @@ export function FormBoleto({
         editando && boletoInicial
           ? await atualizarBoleto(boletoInicial.id, payload)
           : repetirMensal && quantidadeMeses > 1
-            ? await criarBoletosRecorrentes(payload, quantidadeMeses)
+            ? await criarBoletosRecorrentes(
+                payload,
+                quantidadeMeses,
+                mesesSeguintesEmAberto
+              )
             : await criarBoleto(payload);
 
       if (!resultado.ok) {
@@ -806,7 +812,6 @@ export function FormBoleto({
       setSalvando(false);
     }
   };
-
   const algumItemLendo = loteBoletos.some((i) => i.lendo);
   const valorTotalBoleto = converterValorParaNumero(valorTexto);
   const somaTotalRateio =
@@ -814,6 +819,7 @@ export function FormBoleto({
       itensRateio.reduce((acc, i) => acc + converterValorParaNumero(i.valorTexto), 0) * 100
     ) / 100;
   const diferencaRateio = Math.round((valorTotalBoleto - somaTotalRateio) * 100) / 100;
+
   if (loteBoletos.length > 0) {
     return (
       <div className="space-y-4">
@@ -1084,6 +1090,7 @@ export function FormBoleto({
           </div>
         )}
       </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -1121,7 +1128,6 @@ export function FormBoleto({
           </div>
         </div>
       </div>
-
       {!dividirCarros ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -1326,7 +1332,10 @@ export function FormBoleto({
             <input
               type="checkbox"
               checked={repetirMensal}
-              onChange={(e) => setRepetirMensal(e.target.checked)}
+              onChange={(e) => {
+                setRepetirMensal(e.target.checked);
+                if (!e.target.checked) setMesesSeguintesEmAberto(false);
+              }}
               className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
             />
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-800">
@@ -1335,23 +1344,42 @@ export function FormBoleto({
           </label>
 
           {repetirMensal && (
-            <div className="pt-2 border-t border-blue-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="text-xs text-slate-600">
-                Cria esta conta automaticamente todo mês no mesmo dia do vencimento.
-              </p>
-              <div className="flex items-center gap-2 shrink-0">
-                <label className="text-xs font-medium text-slate-700">Por quantos meses:</label>
-                <select
-                  value={quantidadeMeses}
-                  onChange={(e) => setQuantidadeMeses(Number(e.target.value))}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-blue-300 bg-white text-slate-800 focus:border-blue-500 outline-none"
-                >
-                  <option value={3}>3 meses</option>
-                  <option value={6}>6 meses</option>
-                  <option value={12}>12 meses (1 ano)</option>
-                  <option value={24}>24 meses (2 anos)</option>
-                </select>
+            <div className="pt-2 border-t border-blue-200/70 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-slate-600">
+                  Cria esta conta automaticamente todo mês no mesmo dia do vencimento.
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <label className="text-xs font-medium text-slate-700">Por quantos meses:</label>
+                  <select
+                    value={quantidadeMeses}
+                    onChange={(e) => setQuantidadeMeses(Number(e.target.value))}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-blue-300 bg-white text-slate-800 focus:border-blue-500 outline-none"
+                  >
+                    <option value={3}>3 meses</option>
+                    <option value={6}>6 meses</option>
+                    <option value={12}>12 meses (1 ano)</option>
+                    <option value={24}>24 meses (2 anos)</option>
+                  </select>
+                </div>
               </div>
+
+              <label className="flex items-start gap-2.5 cursor-pointer select-none rounded-lg bg-white/80 border border-blue-200/80 px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  checked={mesesSeguintesEmAberto}
+                  onChange={(e) => setMesesSeguintesEmAberto(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
+                />
+                <div className="text-xs">
+                  <span className="font-semibold text-slate-800 block">
+                    Deixar meses seguintes com valor em aberto (R$ 0,00)
+                  </span>
+                  <span className="text-slate-500">
+                    Ideal para contas fixas com valor variável (luz, água, internet): mantém o valor atual apenas no 1º mês e cria os próximos em aberto para preencher quando a fatura chegar.
+                  </span>
+                </div>
+              </label>
             </div>
           )}
         </div>
@@ -1401,7 +1429,6 @@ export function FormBoleto({
           />
         </div>
       </div>
-
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1">
           Observações
@@ -1523,3 +1550,4 @@ export function FormBoleto({
 }
 
 export default FormBoleto;
+
