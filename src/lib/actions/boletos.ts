@@ -64,7 +64,8 @@ export async function criarBoleto(
 
 export async function criarBoletosRecorrentes(
   dados: BoletoFormData,
-  quantidadeMeses: number
+  quantidadeMeses: number,
+  mesesSeguintesEmAberto: boolean = false
 ): Promise<{ ok: boolean; sucesso: boolean; erro?: string }> {
   const supabase = await createClient();
   const {
@@ -84,7 +85,7 @@ export async function criarBoletosRecorrentes(
       fornecedor: dados.fornecedor.trim(),
       veiculo_placa: limparTexto(dados.veiculo_placa),
       descricao: limparTexto(dados.descricao),
-      valor: dados.valor,
+      valor: ehPrimeiro || !mesesSeguintesEmAberto ? dados.valor : 0,
       data_vencimento: vencimentoMes,
       data_pagamento_prevista: previstaMes,
       codigo_barras: ehPrimeiro ? limparTexto(dados.codigo_barras) : null,
