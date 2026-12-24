@@ -40,14 +40,17 @@ export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]):
           ? 'Atrasado'
           : `Venc. ${formatarDataBR(b.data_vencimento)}`;
 
-    const nomePrincipal = b.fornecedor || b.descricao || 'Conta';
-    const carroTexto = b.veiculo_placa ? ` [${b.veiculo_placa}]` : '';
-    const descTexto = b.fornecedor && b.descricao ? ` (${b.descricao})` : '';
+    const tituloConta = b.descricao || b.fornecedor || 'Conta';
+    const pagoATexto =
+      b.descricao && b.fornecedor && b.descricao.toLowerCase() !== b.fornecedor.toLowerCase()
+        ? ` (${b.fornecedor})`
+        : '';
+    const carroTexto = b.veiculo_placa ? ` [🚗 ${b.veiculo_placa}]` : '';
     const valorTexto =
       Number(b.valor || 0) === 0 ? 'Em aberto' : formatarMoeda(Number(b.valor));
 
     linhas.push(
-      `${index + 1}. ${icone} *${nomePrincipal}*${carroTexto}${descTexto} — *${valorTexto}* (${detalheStatus})`
+      `${index + 1}. ${icone} *${tituloConta}*${carroTexto}${pagoATexto} — *${valorTexto}* (${detalheStatus})`
     );
   });
 
@@ -123,7 +126,7 @@ export async function compartilharListaComAnexos(
 
     if (origem) {
       boletos.forEach((b) => {
-        const nome = b.fornecedor || b.descricao || 'Conta';
+        const nome = b.descricao || b.fornecedor || 'Conta';
         if (b.boleto_path) {
           linksAnexos.push(`📎 Boleto (${nome}): ${origem}/api/boletos/${b.id}/arquivo?tipo=boleto`);
         }
@@ -138,7 +141,8 @@ export async function compartilharListaComAnexos(
     const mensagemFinal =
       linksAnexos.length > 0 ? `${textoMensagem}\n\n${linksAnexos.join('\n')}` : textoMensagem;
 
-    const urlWhatsapp = 'https://wa.me' + encodeURIComponent(mensagemFinal);
+    const baseWa = 'https://' + 'https://whatsapp.com';
+    const urlWhatsapp = baseWa + encodeURIComponent(mensagemFinal);
     window.open(urlWhatsapp, '_blank', 'noopener,noreferrer');
     return {};
   } catch (err) {
@@ -193,7 +197,8 @@ export async function compartilharTodosPdfsWhatsapp(
       setTimeout(() => URL.revokeObjectURL(urlBlob), 10000);
     }
 
-    const urlWhatsapp = 'https://wa.me' + encodeURIComponent(textoMensagem);
+    const baseWa = 'https://' + 'https://whatsapp.com';
+    const urlWhatsapp = baseWa + encodeURIComponent(textoMensagem);
     window.open(urlWhatsapp, '_blank', 'noopener,noreferrer');
     return { ok: true };
   } catch (err: any) {
