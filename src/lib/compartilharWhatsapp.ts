@@ -9,25 +9,6 @@ function formatarDataBR(iso: string): string {
   return `${dia}/${mes}/${ano}`;
 }
 
-function abrirWhatsappDireto(textoMensagem: string) {
-  if (typeof window === 'undefined') return;
-
-  const textoCodificado = encodeURIComponent(textoMensagem);
-  const ehCelular = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-
-  if (ehCelular) {
-    const baseWa = 'https://' + 'https://whatsapp.com';
-    window.open(baseWa + textoCodificado, '_blank', 'noopener,noreferrer');
-    return;
-  }
-
-  const linkApp = document.createElement('a');
-  linkApp.href = `whatsapp://send?text=${textoCodificado}`;
-  document.body.appendChild(linkApp);
-  linkApp.click();
-  document.body.removeChild(linkApp);
-}
-
 export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]): string {
   const totalGeral = boletos.reduce((acc, b) => acc + Number(b.valor || 0), 0);
   const totalPendente = boletos
@@ -76,26 +57,48 @@ export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]):
   return linhas.join('\n');
 }
 
-function montarMensagemComLinks(titulo: string, boletos: Boleto[]): string {
-  const textoMensagem = formatarListaBoletosWhatsapp(titulo, boletos);
-  const origem = typeof window !== 'undefined' ? window.location.origin : '';
-  const linksAnexos: string[] = [];
+function sanitizarNomeArquivo(nome: string, extensaoPadrao: string): string {
+  const limpo = nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
 
-  if (origem) {
-    boletos.forEach((b) => {
-      const nome = b.descricao || b.fornecedor || 'Conta';
-      if (b.boleto_path) {
-        linksAnexos.push(`📎 Boleto (${nome}): ${origem}/api/boletos/${b.id}/arquivo?tipo=boleto`);
-      }
-      if (b.comprovante_path) {
-        linksAnexos.push(
-          `🧾 Comprovante (${nome}): ${origem}/api/boletos/${b.id}/arquivo?tipo=comprovante`
-        );
-      }
-    });
+  if (!limpo) return `boleto${extensaoPadrao}`;
+  if (/\.[a-zA-Z0-9]{2,5}$/.test(limpo)) return limpo;
+  return `${limpo}${extensaoPadrao}`;
+}
+
+async function baixarArquivosIndividuaisBoletos(boletos: Boleto[]): Promise<File[]> {
+  const comAnexo = boletos.filter((b) => Boolean(b.boleto_path));
+  const arquivos: File[] = [];
+
+  for (let i = 0; i < comAnexo.length; i++) {
+    const b = comAnexo[i];
+    try {
+      const resp = await fetch(`/api/boletos/${b.id}/arquivo?tipo=boleto`);
+      if (!resp.ok) continue;
+
+      const blob = await resp.blob();
+      const tipo = blob.type || 'application/pdf';
+      const ext = tipo.includes('png')
+        ? '.png'
+        : tipo.includes('jpeg') || tipo.includes('jpg')
+          ? '.jpg'
+          : '.pdf';
+
+      const baseNome =
+        b.boleto_nome ||
+        `${i + 1}_${b.descricao || b.fornecedor || 'boleto'}`;
+      const nomeFinal = sanitizarNomeArquivo(baseNome, ext);
+
+      arquivos.push(new File([blob], nomeFinal, { type: tipo }));
+    } catch (e) {
+      console.error('Erro ao baixar anexo do boleto:', b.id, e);
+    }
   }
 
-  return linksAnexos.length > 0 ? `${textoMensagem}\n\n${linksAnexos.join('\n')}` : textoMensagem;
+  return arquivos;
 }
 
 async function gerarPdfUnificadoBoletos(
@@ -145,7 +148,7 @@ async function gerarPdfUnificadoBoletos(
         paginasAdicionadas++;
       }
     } catch (e) {
-      console.error('Erro ao incluir PDF do boleto:', b.id, e);
+      console.error('Erro ao unir PDF do boleto:', b.id, e);
     }
   }
 
@@ -155,13 +158,71 @@ async function gerarPdfUnificadoBoletos(
   return new File([pdfBytes as BlobPart], nomeArquivoFinal, { type: 'application/pdf' });
 }
 
+function abrirWhatsappTexto(textoMensagem: string) {
+  if (typeof window === 'undefined') return;
+  const textoCodificado = encodeURIComponent(textoMensagem);
+  const ehCelular = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+  if (ehCelular) {
+    const baseWa = 'https://' + 'https://whatsapp.com';
+    window.open(baseWa + textoCodificado, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
+  const linkApp = document.createElement('a');
+  linkApp.href = `whatsapp://send?text=${textoCodificado}`;
+  document.body.appendChild(linkApp);
+  linkApp.click();
+  document.body.removeChild(linkApp);
+}
+
+async function compartilharArquivosNativo(
+  titulo: string,
+  textoMensagem: string,
+  arquivos: File[]
+): Promise<{ ok: true } | { ok: false; erro: string }> {
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    (!navigator.canShare || navigator.canShare({ files: arquivos }))
+  ) {
+    try {
+      await navigator.share({
+        files: arquivos,
+        title: titulo,
+        text: textoMensagem,
+      });
+      return { ok: true };
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        return { ok: true };
+      }
+    }
+  }
+
+  abrirWhatsappTexto(textoMensagem);
+  return {
+    ok: false,
+    erro:
+      'Seu navegador atual no PC não permite anexar arquivos direto no WhatsApp. Use o Microsoft Edge no Windows ou acesse pelo celular para enviar os PDFs direto.',
+  };
+}
+
 export async function compartilharListaComAnexos(
   titulo: string,
   boletos: Boleto[]
 ): Promise<{ erro?: string }> {
   try {
-    const mensagemFinal = montarMensagemComLinks(titulo, boletos);
-    abrirWhatsappDireto(mensagemFinal);
+    const textoMensagem = formatarListaBoletosWhatsapp(titulo, boletos);
+    const arquivos = await baixarArquivosIndividuaisBoletos(boletos);
+
+    if (arquivos.length > 0) {
+      const res = await compartilharArquivosNativo(titulo, textoMensagem, arquivos);
+      if (!res.ok) return { erro: res.erro };
+      return {};
+    }
+
+    abrirWhatsappTexto(textoMensagem);
     return {};
   } catch (err) {
     console.error('Erro ao compartilhar lista no WhatsApp:', err);
@@ -172,7 +233,34 @@ export async function compartilharListaComAnexos(
 export async function compartilharTodosPdfsWhatsapp(
   diaISO: string,
   boletos: Boleto[]
-): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> {
+): Promise<{ ok: true } | { ok: false; erro: string }> {
+  try {
+    const [ano, mes, dia] = diaISO.slice(0, 10).split('-');
+    const dataBR = `${dia}/${mes}/${ano}`;
+    const titulo = `Boletos Protego - ${dataBR}`;
+    const textoMensagem = formatarListaBoletosWhatsapp(titulo, boletos);
+
+    const arquivos = await baixarArquivosIndividuaisBoletos(boletos);
+    if (arquivos.length === 0) {
+      return {
+        ok: false,
+        erro: 'Nenhum arquivo PDF ou imagem anexado nos boletos deste dia.',
+      };
+    }
+
+    return await compartilharArquivosNativo(titulo, textoMensagem, arquivos);
+  } catch (err: any) {
+    return {
+      ok: false,
+      erro: err?.message || 'Não foi possível preparar os PDFs para o WhatsApp.',
+    };
+  }
+}
+
+export async function compartilharPdfUnificadoWhatsapp(
+  diaISO: string,
+  boletos: Boleto[]
+): Promise<{ ok: true } | { ok: false; erro: string }> {
   try {
     const [ano, mes, dia] = diaISO.slice(0, 10).split('-');
     const dataBR = `${dia}/${mes}/${ano}`;
@@ -184,36 +272,18 @@ export async function compartilharTodosPdfsWhatsapp(
       `boletos-protego-${dia}-${mes}-${ano}.pdf`
     );
 
-    if (
-      arquivoUnificado &&
-      typeof navigator !== 'undefined' &&
-      typeof navigator.share === 'function' &&
-      (!navigator.canShare || navigator.canShare({ files: [arquivoUnificado] }))
-    ) {
-      try {
-        await navigator.share({
-          files: [arquivoUnificado],
-          title: titulo,
-          text: textoMensagem,
-        });
-        return { ok: true };
-      } catch (err: any) {
-        if (err?.name === 'AbortError') {
-          return { ok: true };
-        }
-      }
+    if (!arquivoUnificado) {
+      return {
+        ok: false,
+        erro: 'Nenhum arquivo PDF ou imagem anexado nos boletos deste dia.',
+      };
     }
 
-    // Fallback se o navegador atual não suportar envio nativo de arquivos: abre o WhatsApp App com resumo e links
-    const mensagemComLinks = montarMensagemComLinks(titulo, boletos);
-    abrirWhatsappDireto(mensagemComLinks);
-
-    return { ok: true };
+    return await compartilharArquivosNativo(titulo, textoMensagem, [arquivoUnificado]);
   } catch (err: any) {
     return {
       ok: false,
-      erro: err?.message || 'Não foi possível preparar os PDFs para o WhatsApp.',
+      erro: err?.message || 'Não foi possível unir os PDFs para o WhatsApp.',
     };
   }
 }
-
