@@ -132,13 +132,52 @@ function abrirWhatsappTexto(textoMensagem: string) {
   document.body.removeChild(linkApp);
 }
 
+async function abrirJanelaCompartilhamentoNativa(
+  titulo: string,
+  textoMensagem: string,
+  arquivo?: File | null
+) {
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    // 1. Tenta enviar com o arquivo PDF anexado se o navegador aceitar
+    if (
+      arquivo &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [arquivo] })
+    ) {
+      try {
+        await navigator.share({
+          files: [arquivo],
+          title: titulo,
+          text: textoMensagem,
+        });
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    // 2. Abre a sobre-página nativa do Windows / celular para escolher o WhatsApp ou outro app
+    try {
+      await navigator.share({
+        title: titulo,
+        text: textoMensagem,
+      });
+      return;
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+
+  abrirWhatsappTexto(textoMensagem);
+}
+
 export async function compartilharListaComAnexos(
   titulo: string,
   boletos: Boleto[]
 ): Promise<{ erro?: string }> {
   try {
     const textoMensagem = formatarListaBoletosWhatsapp(titulo, boletos);
-    abrirWhatsappTexto(textoMensagem);
+    await abrirJanelaCompartilhamentoNativa(titulo, textoMensagem, null);
     return {};
   } catch (err) {
     console.error('Erro ao compartilhar lista no WhatsApp:', err);
@@ -161,23 +200,7 @@ export async function compartilharTodosPdfsWhatsapp(
       `boletos-protego-${dia}-${mes}-${ano}.pdf`
     );
 
-    if (arquivoUnificado && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({
-          files: [arquivoUnificado],
-          title: titulo,
-          text: textoMensagem,
-        });
-        return { ok: true };
-      } catch (err: any) {
-        if (err?.name === 'AbortError') {
-          return { ok: true };
-        }
-      }
-    }
-
-    // Fallback no Chrome Desktop (que não suporta files no navigator.share): abre direto o WhatsApp App com o resumo
-    abrirWhatsappTexto(textoMensagem);
+    await abrirJanelaCompartilhamentoNativa(titulo, textoMensagem, arquivoUnificado);
     return { ok: true };
   } catch (err: any) {
     return {
