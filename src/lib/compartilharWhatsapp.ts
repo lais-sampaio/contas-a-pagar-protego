@@ -9,6 +9,26 @@ function formatarDataBR(iso: string): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+function abrirWhatsappDireto(textoMensagem: string) {
+  if (typeof window === 'undefined') return;
+
+  const textoCodificado = encodeURIComponent(textoMensagem);
+  const ehCelular = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+  if (ehCelular) {
+    const baseWa = 'https://' + 'https://whatsapp.com';
+    window.open(baseWa + textoCodificado, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
+  // No PC: dispara direto o aplicativo WhatsApp Desktop instalado via protocolo whatsapp://
+  const linkApp = document.createElement('a');
+  linkApp.href = `whatsapp://send?text=${textoCodificado}`;
+  document.body.appendChild(linkApp);
+  linkApp.click();
+  document.body.removeChild(linkApp);
+}
+
 export function formatarListaBoletosWhatsapp(titulo: string, boletos: Boleto[]): string {
   const totalGeral = boletos.reduce((acc, b) => acc + Number(b.valor || 0), 0);
   const totalPendente = boletos
@@ -141,9 +161,7 @@ export async function compartilharListaComAnexos(
     const mensagemFinal =
       linksAnexos.length > 0 ? `${textoMensagem}\n\n${linksAnexos.join('\n')}` : textoMensagem;
 
-    const baseWa = 'https://' + 'https://whatsapp.com';
-    const urlWhatsapp = baseWa + encodeURIComponent(mensagemFinal);
-    window.open(urlWhatsapp, '_blank', 'noopener,noreferrer');
+    abrirWhatsappDireto(mensagemFinal);
     return {};
   } catch (err) {
     console.error('Erro ao compartilhar lista no WhatsApp:', err);
@@ -154,7 +172,7 @@ export async function compartilharListaComAnexos(
 export async function compartilharTodosPdfsWhatsapp(
   diaISO: string,
   boletos: Boleto[]
-): Promise<{ ok: true } | { ok: false; erro: string }> {
+): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> {
   try {
     const [ano, mes, dia] = diaISO.slice(0, 10).split('-');
     const dataBR = `${dia}/${mes}/${ano}`;
@@ -166,9 +184,13 @@ export async function compartilharTodosPdfsWhatsapp(
       `boletos-protego-${dia}-${mes}-${ano}.pdf`
     );
 
-    if (
-      arquivoUnificado &&
+    const ehCelular =
       typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+    if (
+      ehCelular &&
+      arquivoUnificado &&
       typeof navigator.share === 'function' &&
       (!navigator.canShare || navigator.canShare({ files: [arquivoUnificado] }))
     ) {
@@ -197,10 +219,18 @@ export async function compartilharTodosPdfsWhatsapp(
       setTimeout(() => URL.revokeObjectURL(urlBlob), 10000);
     }
 
-    const baseWa = 'https://' + 'https://whatsapp.com';
-    const urlWhatsapp = baseWa + encodeURIComponent(textoMensagem);
-    window.open(urlWhatsapp, '_blank', 'noopener,noreferrer');
-    return { ok: true };
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(textoMensagem).catch(() => {});
+    }
+
+    abrirWhatsappDireto(textoMensagem);
+
+    return {
+      ok: true,
+      aviso: arquivoUnificado
+        ? `PDF "${arquivoUnificado.name}" baixado e WhatsApp App aberto. Anexe o arquivo baixado na conversa.`
+        : 'WhatsApp App aberto com o resumo das contas.',
+    };
   } catch (err: any) {
     return {
       ok: false,
