@@ -32,6 +32,14 @@ function formatarDataBR(iso: string): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+function extrairTagsVeiculos(veiculoPlaca?: string | null): string[] {
+  if (!veiculoPlaca) return [];
+  return veiculoPlaca
+    .split(/\s*\|\s*/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 interface CardBoletoProps {
   boleto: Boleto;
   hoje?: string;
@@ -53,6 +61,7 @@ export function CardBoleto({ boleto, hoje }: CardBoletoProps) {
   const [erroAcao, setErroAcao] = useState<string | null>(null);
 
   const foiTransferido = boleto.data_pagamento_prevista !== boleto.data_vencimento;
+  const tagsCarros = extrairTagsVeiculos(boleto.veiculo_placa);
 
   const badgeStatus = () => {
     switch (statusVisual) {
@@ -169,9 +178,9 @@ export function CardBoleto({ boleto, hoje }: CardBoletoProps) {
       Number(boleto.valor) === 0 ? 'Em aberto' : formatarMoeda(Number(boleto.valor));
 
     const linhas = [
-      `*Conta - ${boleto.fornecedor}*`,
-      boleto.veiculo_placa ? `🚗 Veículo/Placa: *${boleto.veiculo_placa}*` : null,
-      boleto.descricao ? `📝 ${boleto.descricao}` : null,
+      `*Conta - ${boleto.descricao || boleto.fornecedor}*`,
+      boleto.descricao && boleto.fornecedor ? `🏢 Pago a: *${boleto.fornecedor}*` : null,
+      boleto.veiculo_placa ? `🚗 Veículo/Rateio: *${boleto.veiculo_placa}*` : null,
       `💰 Valor: *${valorTexto}*`,
       `📅 Vencimento: ${formatarDataBR(boleto.data_vencimento)}`,
       foiTransferido ? `🔄 Previsão de pagamento: ${formatarDataBR(boleto.data_pagamento_prevista)}` : null,
@@ -180,6 +189,7 @@ export function CardBoleto({ boleto, hoje }: CardBoletoProps) {
     ].filter(Boolean);
 
     const textoMensagem = linhas.join('\n');
+    const tituloShare = `Conta - ${boleto.descricao || boleto.fornecedor}`;
 
     try {
       const arquivosParaEnviar: File[] = [];
@@ -208,42 +218,50 @@ export function CardBoleto({ boleto, hoje }: CardBoletoProps) {
         if (arqComp) arquivosParaEnviar.push(arqComp);
       }
 
-      if (
-        arquivosParaEnviar.length > 0 &&
-        typeof navigator !== 'undefined' &&
-        typeof navigator.share === 'function' &&
-        (!navigator.canShare || navigator.canShare({ files: arquivosParaEnviar }))
-      ) {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        if (
+          arquivosParaEnviar.length > 0 &&
+          typeof navigator.canShare === 'function' &&
+          navigator.canShare({ files: arquivosParaEnviar })
+        ) {
+          try {
+            await navigator.share({
+              files: arquivosParaEnviar,
+              title: tituloShare,
+              text: textoMensagem,
+            });
+            return;
+          } catch (err: any) {
+            if (err?.name === 'AbortError') return;
+          }
+        }
+
         try {
           await navigator.share({
-            files: arquivosParaEnviar,
-            title: `Conta - ${boleto.fornecedor}`,
+            title: tituloShare,
             text: textoMensagem,
           });
-          setCompartilhando(false);
           return;
         } catch (err: any) {
-          if (err?.name === 'AbortError') {
-            setCompartilhando(false);
-            return;
-          }
+          if (err?.name === 'AbortError') return;
         }
       }
 
-      const origem = typeof window !== 'undefined' ? window.location.origin : '';
-      const linksExtras: string[] = [];
-      if (boleto.boleto_path && origem) {
-        linksExtras.push(`📎 Boleto/Conta: ${origem}/api/boletos/${boleto.id}/arquivo?tipo=boleto`);
-      }
-      if (boleto.comprovante_path && origem) {
-        linksExtras.push(`🧾 Comprovante: ${origem}/api/boletos/${boleto.id}/arquivo?tipo=comprovante`);
-      }
+      const textoCodificado = encodeURIComponent(textoMensagem);
+      const ehCelular =
+        typeof navigator !== 'undefined' &&
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
 
-      const mensagemFinal =
-        linksExtras.length > 0 ? `${textoMensagem}\n\n${linksExtras.join('\n')}` : textoMensagem;
-
-      const urlWhatsapp = 'https://wa.me' + encodeURIComponent(mensagemFinal);
-      window.open(urlWhatsapp, '_blank', 'noopener,noreferrer');
+      if (ehCelular) {
+        const baseWa = 'https://' + 'https://whatsapp.com';
+        window.open(baseWa + textoCodificado, '_blank', 'noopener,noreferrer');
+      } else {
+        const linkApp = document.createElement('a');
+        linkApp.href = `whatsapp://send?text=${textoCodificado}`;
+        document.body.appendChild(linkApp);
+        linkApp.click();
+        document.body.removeChild(linkApp);
+      }
     } catch (err) {
       console.error('Erro ao compartilhar:', err);
       setErroAcao('Não foi possível compartilhar no WhatsApp.');
@@ -261,11 +279,14 @@ export function CardBoleto({ boleto, hoje }: CardBoletoProps) {
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="font-bold text-slate-900 text-base truncate">{boleto.fornecedor}</h4>
               {badgeStatus()}
-              {boleto.veiculo_placa && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-sky-50 text-sky-800 border border-sky-200">
-                  🚗 {boleto.veiculo_placa}
+              {tagsCarros.map((tag, idx) => (
+                <span
+                  key={idx}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-sky-50 text-sky-800 border border-sky-200"
+                >
+                  🚗 {tag}
                 </span>
-              )}
+              ))}
               {boleto.categoria && (
                 <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-600">
                   {boleto.categoria}
@@ -409,7 +430,7 @@ export function CardBoleto({ boleto, hoje }: CardBoletoProps) {
               type="button"
               onClick={handleCompartilharWhatsapp}
               disabled={compartilhando}
-              title="Compartilhar no WhatsApp (com anexo no celular)"
+              title="Compartilhar no WhatsApp"
               className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50 rounded-lg transition disabled:opacity-50"
             >
               {compartilhando ? (
@@ -480,6 +501,7 @@ export function CardBoleto({ boleto, hoje }: CardBoletoProps) {
       {modalEditarAberto && (
         <Modal
           aberto={true}
+          onClose={() => setModalEditarAberto(false)}
           onFechar={() => setModalEditarAberto(false)}
           titulo="Editar Conta"
           largura="lg"
@@ -498,6 +520,7 @@ export function CardBoleto({ boleto, hoje }: CardBoletoProps) {
       {modalExcluirAberto && (
         <Modal
           aberto={true}
+          onClose={() => setModalExcluirAberto(false)}
           onFechar={() => setModalExcluirAberto(false)}
           titulo="Excluir Conta"
           largura="sm"
