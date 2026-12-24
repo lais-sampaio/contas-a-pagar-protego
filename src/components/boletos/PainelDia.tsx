@@ -9,13 +9,17 @@ import {
   AlertTriangle,
   CalendarClock,
   Download,
+  FileStack,
   Loader2,
   Plus,
   Share2,
   X,
 } from "lucide-react";
 import { transferirDiaParaDiaUtil } from "@/lib/actions/boletos";
-import { compartilharTodosPdfsWhatsapp } from "@/lib/compartilharWhatsapp";
+import {
+  compartilharPdfUnificadoWhatsapp,
+  compartilharTodosPdfsWhatsapp,
+} from "@/lib/compartilharWhatsapp";
 import {
   deISO,
   ehFimDeSemana,
@@ -42,7 +46,9 @@ interface Props {
 export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
   const router = useRouter();
   const [ocupado, setOcupado] = useState(false);
-  const [compartilhandoZap, setCompartilhandoZap] = useState(false);
+  const [modoZap, setModoZap] = useState<"separados" | "unificado" | null>(
+    null
+  );
   const [baixandoTipo, setBaixandoTipo] = useState<
     "boleto" | "comprovante" | null
   >(null);
@@ -121,11 +127,14 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
     }
   }
 
-  async function enviarPdfsWhatsapp() {
+  async function enviarPdfsWhatsapp(modo: "separados" | "unificado") {
     setErro(null);
-    setCompartilhandoZap(true);
+    setModoZap(modo);
     try {
-      const res = await compartilharTodosPdfsWhatsapp(dia, ordenados);
+      const res =
+        modo === "unificado"
+          ? await compartilharPdfUnificadoWhatsapp(dia, ordenados)
+          : await compartilharTodosPdfsWhatsapp(dia, ordenados);
       if (!res.ok) setErro(res.erro);
     } catch (e) {
       setErro(
@@ -134,7 +143,7 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
           : "Erro ao preparar os PDFs para WhatsApp."
       );
     } finally {
-      setCompartilhandoZap(false);
+      setModoZap(null);
     }
   }
   return (
@@ -233,22 +242,37 @@ export default function PainelDia({ dia, boletos, hoje, fecharHref }: Props) {
           )}
 
           {qtdBoletos > 0 && (
-            <button
-              type="button"
-              disabled={compartilhandoZap}
-              onClick={() => void enviarPdfsWhatsapp()}
-              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
-            >
-              {compartilhandoZap ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Share2 className="h-3.5 w-3.5" />
-              )}
-              Enviar todos os PDFs ({qtdBoletos}) no WhatsApp
-            </button>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={modoZap !== null}
+                onClick={() => void enviarPdfsWhatsapp("separados")}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+              >
+                {modoZap === "separados" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Share2 className="h-3.5 w-3.5" />
+                )}
+                WhatsApp ({qtdBoletos} PDFs)
+              </button>
+
+              <button
+                type="button"
+                disabled={modoZap !== null}
+                onClick={() => void enviarPdfsWhatsapp("unificado")}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-50 disabled:opacity-60"
+              >
+                {modoZap === "unificado" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileStack className="h-3.5 w-3.5" />
+                )}
+                WhatsApp (1 PDF único)
+              </button>
+            </div>
           )}
         </header>
-
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {alertaNaoUtil && (
             <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
